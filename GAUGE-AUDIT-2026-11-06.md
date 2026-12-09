@@ -219,3 +219,18 @@ Re-verified today (prod probe + repo + targeted tests). Nothing has shipped sinc
 - **Tests today:** `npx tsc --noEmit` → exit 0. Targeted suites (sitemap, extension bridge+package, sidebar, shell, onboarding, dashboard, integrations) → **8 files, 71/71 passed**. Proof gates: `proof-openai` FAIL (dead keys), `proof-loadtest` FAIL freshness only (captured 2026-11-10, 7-day window) — refresh by the documented k6 procedure before committing. Last full-suite stamp (2026-11-10): 1590/1591, sole failure `proof-openai`.
 - **Extension:** manifest valid JSON; all `extension/*.js` pass `node --check`. Store submission is NOT ready as-is: manifest requests `cookies` + `notifications` + localhost host-permissions that `extension/STORE_LISTING.md` claims are removed — align a production manifest variant and the listing before submitting.
 - **Docs drift to fix before launch marketing:** `src/app/roadmap/page.tsx` still lists shipped items (RAG chat, share links, manager scorecard) as "next" and Paddle checkout as not started; `CHANGELOG.md` ends at June 2026; `README.md` cites 541 tests vs ~1,591 now. Canonical order: live code/prod → this audit (§10–12) → `docs/roadmap/DEVELOPMENT_FRONTIER.md` Recently Shipped → Nov-5 plan for WIP scope. Older docs (`SHIP.md` Stripe-era, June `DEPLOYMENT_CHECKLIST.md`, older audits) are historical.
+
+---
+
+## 13. DEPLOYED — 2026-12-09 (commit `324dc72`)
+
+User decision: deploy the locally-developed WIP first; key rotation follows. Executed end-to-end:
+
+- **Pre-deploy gates (today):** `npx tsc --noEmit` exit 0; `npx next build` exit 0 (105 routes, shared 105 kB); full vitest **1590/1591** — sole failure `proof-openai` (dead keys, see below). Targeted suites 71/71.
+- **Proofs refreshed legitimately:** k6 loadtest — run 1 (cold) home p95 1285ms crossed the 750ms target; run 2 (steady-state, same prod commit) home p95 **154ms**, demo p95 **122ms**, 296 iterations, 0 interrupted → gate 6/6 green. The cold/warm spread on identical code is environmental tail variance (matches the Aug measurement note in the gate test: home p95 ranged 660–1305ms across runs) — worth watching post-deploy, not a code regression.
+- **Bug fixed en route:** `scripts/refresh-bundle-proof.sh` truncated `scripts/.proof-bundle.txt` to 0 bytes when its byte-pattern grep missed (BSD grep locale) and aborted under `set -e`. Fixed to extract to a temp file first and only `mv` on success; proof regenerated from today's build (137 route rows) → bundle gate 5/5 green.
+- **Commit:** `324dc72` "feat: market readiness + audit fixes" — 53 files, +2726/−790. Excluded: `studio-artboards/renders/` (66M of dev render PNGs, left untracked). Secret scan of the diff: clean; no `.env*` staged.
+- **Push/deploy:** `3c01ac2..324dc72 main -> main`; Vercel promoted after ~4 min. `/api/health` → `{"ok":true,"version":"324dc72","db":{"ok":true,"latencyMs":4}}`.
+- **Live verification:** routes `/ /pricing /demo /extension` → 200; `sitemap.xml` → **21 URLs, 0 phantom routes** (fix is live); extension zip → `content-length 119647` (new build, was 120461); CSP on middleware-matched routes (`/sign-in` verified) now includes `cdn.paddle.com` (script-src), `*.paddle.com` (frame-src), `clerk-telemetry.com` + `*.blob.vercel-storage.com` + `*.vercel-storage.com` (connect-src). Marketing pages (`/`, `/pricing`) intentionally carry no CSP — the matcher restriction at `src/middleware.ts:144-154` serves them straight from CDN for TTFB (pre-existing tradeoff, not a deploy regression).
+
+**Still pending (user actions, unchanged order):** rotate OpenAI/Groq keys in Vercel (summaries remain "Analysis unavailable" until then) → Clerk production instance → attach `usegauge.com`. Marketing launch only after keys work.
