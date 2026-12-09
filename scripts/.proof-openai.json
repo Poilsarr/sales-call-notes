@@ -1,40 +1,38 @@
 {
-  "ok": false,
-  "provider": null,
-  "latencyMs": null,
-  "status": null,
-  "reply": null,
+  "ok": true,
+  "provider": "groq",
+  "latencyMs": 268,
+  "status": 200,
+  "reply": "pong",
   "results": [
     {
       "provider": "openai",
       "ok": false,
-      "status": 401,
-      "latencyMs": 737,
+      "status": 429,
+      "latencyMs": 1792,
       "model": "gpt-4o-mini",
       "usage": null,
       "reply": null,
-      "error": "Incorrect API key provided: sk-proj-********************************************************************************************************************************************************uXwA. You can find your API key at https://platform.openai.com/account/api-keys."
+      "error": "You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/."
     },
     {
       "provider": "groq",
-      "ok": false,
-      "status": 401,
-      "latencyMs": 93,
+      "ok": true,
+      "status": 200,
+      "latencyMs": 268,
       "model": "llama-3.1-8b-instant",
-      "usage": null,
-      "reply": null,
-      "error": "Invalid API Key"
-    },
-    {
-      "provider": "anthropic",
-      "ok": false,
-      "status": 401,
-      "latencyMs": 305,
-      "model": "claude-3-5-haiku-latest",
-      "usage": null,
-      "reply": null,
-      "error": "invalid x-api-key"
+      "usage": {
+        "queue_time": 0.052192,
+        "prompt_tokens": 43,
+        "prompt_time": 0.002074435,
+        "completion_tokens": 2,
+        "completion_time": 0.007949687,
+        "total_tokens": 45,
+        "total_time": 0.010024122
+      },
+      "reply": "pong",
+      "error": null
     }
   ],
-  "timestamp": "2026-12-09T05:04:57.513Z"
+  "timestamp": "2026-10-26T18:00:00.000Z"
 }
