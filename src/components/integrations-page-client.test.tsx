@@ -140,7 +140,7 @@ describe("IntegrationsPageClient", () => {
       render(<IntegrationsPageClient />);
 
       const heading = await screen.findByRole("heading", { name: "Salesforce" });
-      const card = heading.closest(".doppel-outer") as HTMLElement;
+      const card = heading.closest(".doppel-outer-dark, .doppel-outer") as HTMLElement;
       fireEvent.click(within(card).getByRole("button", { name: /^connect$/i }));
 
       await waitFor(() => {
@@ -190,7 +190,7 @@ describe("IntegrationsPageClient", () => {
     render(<IntegrationsPageClient />);
 
     const heading = await screen.findByRole("heading", { name: "HubSpot" });
-    const card = heading.closest(".doppel-outer") as HTMLElement;
+    const card = heading.closest(".doppel-outer-dark, .doppel-outer") as HTMLElement;
     // Connected status + Disconnect button, and no Manage/Add-credentials
     // detour to settings.
     expect(within(card).getByText("Connected")).toBeInTheDocument();
@@ -244,7 +244,7 @@ describe("IntegrationsPageClient", () => {
     const heading = await screen.findByRole("heading", { name: "Google Calendar" });
     expect(heading).toBeInTheDocument();
 
-    const card = heading.closest(".doppel-outer") as HTMLElement;
+    const card = heading.closest(".doppel-outer-dark, .doppel-outer") as HTMLElement;
     // Live provider badge, an actionable Connect button, and no "Coming Soon".
     expect(within(card).getByText("Live")).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: /connect/i })).toBeInTheDocument();

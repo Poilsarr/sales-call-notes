@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import Nav from "@/components/nav";
+import { AppShell } from "@/components/app-shell";
 import UsageDisplay from "@/components/usage-display";
 import {
   Crown, CheckCircle, Zap, Loader2, AlertTriangle, Ban, Info, RefreshCw,
@@ -108,12 +109,10 @@ export default function BillingPage() {
   const availablePlans: PlanTier[] = ["free", "pro", "business"];
 
   return (
-    <>
-      <Nav />
-    <main id="main" className="min-h-screen bg-linear-black text-white">
-
+    <AppShell>
+      <div className="hidden"><Nav /></div>
       <ToasterHost />
-      <div className="max-w-5xl mx-auto px-6 pt-32 pb-20">
+      <div className="max-w-5xl mx-auto px-6 py-8 pb-20">
         <div className="flex items-center justify-between mb-10">
           <div>
             <h1 className="text-3xl font-medium tracking-tight">Billing & Plan</h1>
@@ -401,7 +400,6 @@ export default function BillingPage() {
           </div>
         </div>
       </div>
-    </main>
-    </>
+    </AppShell>
   );
 }

@@ -20,7 +20,8 @@
     "perf:lighthouse": "echo \"lighthouse: removed, run npx @lhci/cli@latest or vercel speed insights\"",
     "bundle:proof": "./scripts/refresh-bundle-proof.sh",
     "doctor": "npx react-doctor@latest",
-    "stealth:plan": "tsx scripts/stealth-outreach.ts"
+    "stealth:plan": "tsx scripts/stealth-outreach.ts",
+    "build:extension": "bash scripts/generate-icons.sh && mkdir -p dist && cd extension && zip -FSr ../dist/gauge-extension.zip . -x '*.DS_Store' && cp ../dist/gauge-extension.zip ../dist/gauge-extension-local.zip"
   },
   "dependencies": {
     "@clerk/backend": "^1.34.0",

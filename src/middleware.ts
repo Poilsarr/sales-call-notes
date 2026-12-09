@@ -111,13 +111,13 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
       "base-uri 'self'",
       "script-src 'self' 'unsafe-inline'" +
         (process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "") +
-        " *.clerk.com *.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com",
+        " *.clerk.com *.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com https://cdn.paddle.com",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: *.clerk.com *.clerk.accounts.dev https://img.clerk.com *.paddle.com *.hubspot.com *.salesforce.com *.googleusercontent.com",
       "media-src 'self' *.cloudfront.net",
-      "connect-src 'self' *.clerk.com *.clerk.accounts.dev https://*.protect.clerk.com *.openai.com *.groq.com *.paddle.com *.vercel.com vercel.com vitals.vercel-insights.com *.hubapi.com *.hubspot.com *.salesforce.com *.microsoftonline.com *.microsoft.com *.deepgram.com wss://*.deepgram.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://us.i.posthog.com https://us-assets.i.posthog.com",
+      "connect-src 'self' *.clerk.com *.clerk.accounts.dev https://*.protect.clerk.com https://clerk-telemetry.com *.openai.com *.groq.com *.paddle.com https://*.blob.vercel-storage.com https://*.vercel-storage.com *.vercel.com vercel.com vitals.vercel-insights.com *.hubapi.com *.hubspot.com *.salesforce.com *.microsoftonline.com *.microsoft.com *.deepgram.com wss://*.deepgram.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://us.i.posthog.com https://us-assets.i.posthog.com",
       "frame-ancestors 'none'",
-      "frame-src *.clerk.com *.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com https://accounts.google.com",
+      "frame-src *.clerk.com *.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com https://accounts.google.com https://*.paddle.com",
       "worker-src 'self' blob:",
       "object-src 'none'",
       "manifest-src 'self'",

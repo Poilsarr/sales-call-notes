@@ -6,6 +6,13 @@ import {
   buildFinalizeFormData,
   buildFinalizeTranscriptText,
   APP_BASE_URL,
+  DEFAULT_APP_ORIGIN,
+  getCachedAppOrigin,
+  setCachedAppOrigin,
+  buildUploadUrlEndpoint,
+  buildAnalyzeEndpoint,
+  buildCallsEndpoint,
+  buildCallDetailUrl,
   classifyUploadStatus,
   nextBackoffDelay,
   createLiveSessionId,
@@ -32,6 +39,44 @@ describe("extension bridge: wire contract", () => {
 
     it("finalize points at the right URL", () => {
       expect(buildFinalizeEndpoint()).toBe(`${APP_BASE_URL}/api/transcribe`);
+    });
+
+    it("dynamically points endpoints to local origin when configured", () => {
+      const localOrigin = "http://localhost:3000";
+      expect(buildLiveTranscriptionEndpoint(localOrigin)).toBe(
+        "http://localhost:3000/api/transcribe/live"
+      );
+      expect(buildFinalizeEndpoint(localOrigin)).toBe(
+        "http://localhost:3000/api/transcribe"
+      );
+      expect(buildUploadUrlEndpoint(localOrigin)).toBe(
+        "http://localhost:3000/api/upload-url"
+      );
+      expect(buildAnalyzeEndpoint(localOrigin)).toBe(
+        "http://localhost:3000/api/analyze"
+      );
+      expect(buildCallsEndpoint(localOrigin)).toBe(
+        "http://localhost:3000/api/v1/calls"
+      );
+      expect(buildCallDetailUrl("call-123", localOrigin)).toBe(
+        "http://localhost:3000/app/calls/call-123"
+      );
+    });
+
+    it("respects setCachedAppOrigin across calls", () => {
+      try {
+        setCachedAppOrigin("http://localhost:3003");
+        expect(getCachedAppOrigin()).toBe("http://localhost:3003");
+        expect(buildLiveTranscriptionEndpoint()).toBe(
+          "http://localhost:3003/api/transcribe/live"
+        );
+        expect(buildFinalizeEndpoint()).toBe(
+          "http://localhost:3003/api/transcribe"
+        );
+      } finally {
+        setCachedAppOrigin(DEFAULT_APP_ORIGIN);
+      }
+      expect(getCachedAppOrigin()).toBe(DEFAULT_APP_ORIGIN);
     });
   });
 
@@ -150,6 +195,28 @@ describe("extension bridge: wire contract", () => {
       }));
       const t = buildFinalizeTranscriptText(big);
       expect(t.length).toBeLessThanOrEqual(500000);
+    });
+  });
+
+  describe("manifest local development patterns", () => {
+    it("includes localhost and 127.0.0.1 patterns for local development", async () => {
+      const fs = await import("fs");
+      const path = await import("path");
+      const manifestPath = path.resolve(process.cwd(), "extension/manifest.json");
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
+      expect(manifest.host_permissions).toContain("http://localhost/*");
+      expect(manifest.host_permissions).toContain("http://127.0.0.1/*");
+      expect(manifest.host_permissions).toContain("http://localhost:*/*");
+      expect(manifest.host_permissions).toContain("http://127.0.0.1:*/*");
+
+      const bridgeScript = manifest.content_scripts.find((cs: { js: string[] }) =>
+        cs.js.includes("bridge.js")
+      );
+      expect(bridgeScript).toBeDefined();
+      expect(bridgeScript.matches).toContain("http://localhost/*");
+      expect(bridgeScript.matches).toContain("http://127.0.0.1/*");
+      expect(bridgeScript.matches).toContain("http://localhost:*/*");
+      expect(bridgeScript.matches).toContain("http://127.0.0.1:*/*");
     });
   });
 });

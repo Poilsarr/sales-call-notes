@@ -148,7 +148,7 @@ export default function DashboardPage() {
       </BentoGrid>
 
       {/* Calendar — easy access after Connect */}
-      <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-4 py-3 flex items-center justify-between">
+      <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-4 py-3 flex items-center justify-between" role="region" aria-label="Calendar status">
         <div className="flex items-center gap-3">
           <span className="w-8 h-8 rounded-lg bg-[#F26522]/10 flex items-center justify-center">
             <Calendar className="w-4 h-4 text-[#F26522]" />
@@ -157,18 +157,28 @@ export default function DashboardPage() {
             <p className="text-sm font-medium text-white">
               {calLoading ? 'Checking calendar…' : cal?.active?.length ? `${cal.active.length} live now` : cal?.upcoming?.length ? `${cal.upcoming.length} upcoming in 30 min` : 'Calendar connected — no meetings in next 30 min'}
             </p>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               {cal?.code === 'NOT_CONNECTED' || cal?.error?.includes('not connected') ? 'Connect Google Calendar to see meetings here' : 'Primary calendar · Next 7 days at /app/calendar'}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           {cal?.upcoming?.[0]?.meetingLink ? (
-            <a href={cal.upcoming[0].meetingLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 text-xs font-medium">
+            <a
+              href={cal.upcoming[0].meetingLink}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Join meeting: ${cal.upcoming[0].title}`}
+              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900"
+            >
               <Video className="w-3.5 h-3.5" /> Join <ExternalLink className="w-3 h-3 opacity-70" />
             </a>
           ) : null}
-          <Link href="/app/calendar" className="rounded-full bg-white text-zinc-900 px-3 py-1.5 text-xs font-semibold hover:bg-zinc-100">
+          <Link
+            href="/app/calendar"
+            aria-label="Open Calendar"
+            className="rounded-full bg-white text-zinc-900 px-3 py-1.5 text-xs font-semibold hover:bg-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522] focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900"
+          >
             Open Calendar →
           </Link>
         </div>
@@ -177,7 +187,13 @@ export default function DashboardPage() {
       {cal?.code === 'NOT_CONNECTED' && (
         <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 flex items-center justify-between">
           <p className="text-sm text-amber-200">Calendar not connected — connect once, then meetings appear here automatically.</p>
-          <Link href="/integrations" className="text-sm font-medium text-amber-300 underline">Connect →</Link>
+          <Link
+            href="/integrations"
+            aria-label="Connect Google Calendar"
+            className="text-sm font-medium text-amber-300 underline hover:text-amber-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+          >
+            Connect →
+          </Link>
         </div>
       )}
 
@@ -220,7 +236,7 @@ export default function DashboardPage() {
                   <p className="text-[15px] font-medium text-white">
                     Your first call shows up here in under 60 seconds.
                   </p>
-                  <p className="text-[12.5px] text-zinc-500 mt-0.5">
+                  <p className="text-[12.5px] text-zinc-400 mt-0.5">
                     Pick whichever path is easiest &mdash; same result either way.
                   </p>
                 </div>
@@ -232,12 +248,13 @@ export default function DashboardPage() {
                   </span>
                   <Link
                     href="/app/record"
-                    className="flex-1 flex items-center justify-between"
+                    aria-label="Upload an MP3 or record in browser, takes about 30 seconds"
+                    className="flex-1 flex items-center justify-between rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522]"
                   >
                     <span className="text-white font-medium">
                       Upload an MP3 / record in browser
                     </span>
-                    <span className="text-[11px] text-zinc-500">~30s</span>
+                    <span className="text-[11px] text-zinc-400">~30s</span>
                   </Link>
                 </li>
                 <li className="flex items-center gap-3 p-3 rounded-lg bg-zinc-900/60 border border-zinc-800/60 hover:border-zinc-700 transition-colors">
@@ -246,12 +263,13 @@ export default function DashboardPage() {
                   </span>
                   <Link
                     href="/extension"
-                    className="flex-1 flex items-center justify-between"
+                    aria-label="Capture live from Google Meet with auto-save"
+                    className="flex-1 flex items-center justify-between rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522]"
                   >
                     <span className="text-white font-medium">
                       Capture live from Google Meet
                     </span>
-                    <span className="text-[11px] text-zinc-500">auto-save</span>
+                    <span className="text-[11px] text-zinc-400">auto-save</span>
                   </Link>
                 </li>
                 <li className="flex items-center gap-3 p-3 rounded-lg bg-zinc-900/60 border border-zinc-800/60">
@@ -260,7 +278,7 @@ export default function DashboardPage() {
                   </span>
                   <span className="flex-1 text-zinc-400">
                     <span className="text-white font-medium">Paste a Zoom/Meet link</span>
-                    <span className="text-zinc-600"> &mdash; coming soon</span>
+                    <span className="text-zinc-400"> &mdash; coming soon</span>
                   </span>
                 </li>
               </ol>
@@ -274,11 +292,12 @@ export default function DashboardPage() {
                   <Link
                     key={call.id}
                     href={`/app/calls/${call.id}`}
-                    className="flex items-center justify-between py-3 border-b border-zinc-800 hover:bg-zinc-800/50 px-3 rounded-lg transition-colors"
+                    aria-label={`View call: ${call.displayName ?? call.filename}`}
+                    className="flex items-center justify-between py-3 border-b border-zinc-800 hover:bg-zinc-800/50 px-3 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522]"
                   >
                     <div>
                       <p className="text-white font-medium">{call.displayName ?? call.filename}</p>
-                      <p className="text-sm text-zinc-500">
+                      <p className="text-sm text-zinc-400">
                         {call.date ? new Date(call.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Unknown date'}
                         {call.actionItemCount > 0 && ` · ${call.actionItemCount} action items`}
                       </p>

@@ -653,6 +653,11 @@
         viewNotesBtn.addEventListener("click", function () {
           if (lastCompletedCall && lastCompletedCall.callUrl) {
             window.open(lastCompletedCall.callUrl, "_blank");
+          } else if (typeof chrome !== "undefined" && chrome.storage?.local?.get) {
+            chrome.storage.local.get({ appOrigin: "https://usegauge.vercel.app" }, function (data) {
+              var origin = data && data.appOrigin ? data.appOrigin : "https://usegauge.vercel.app";
+              window.open(origin + "/app/calls", "_blank");
+            });
           } else {
             window.open("https://usegauge.vercel.app/app/calls", "_blank");
           }

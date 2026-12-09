@@ -28,7 +28,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/vs/fathom",  priority: 0.8, changeFrequency: "monthly" as const },
     { path: "/vs/gong",    priority: 0.8, changeFrequency: "monthly" as const },
     { path: "/vs/tldv",    priority: 0.7, changeFrequency: "monthly" as const },
-    { path: "/integrations-marketing", priority: 0.7, changeFrequency: "monthly" as const },
+    // Phantom-route guard (2026-11-10 audit): only list routes that actually
+    // have a page.tsx. /integrations-marketing, /vendors and /dpa 404'd on
+    // prod while listed here — dead canonical URLs. Re-add only together
+    // with the real route.
     { path: "/demo",      priority: 0.8,  changeFrequency: "monthly" as const },
     { path: "/api-docs",  priority: 0.6,  changeFrequency: "monthly" as const },
     { path: "/api-docs/v1", priority: 0.6, changeFrequency: "monthly" as const },
@@ -41,8 +44,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: "/roadmap",    priority: 0.5,  changeFrequency: "monthly" as const },
     { path: "/security",  priority: 0.5,  changeFrequency: "monthly" as const },
     { path: "/partners",  priority: 0.6,  changeFrequency: "monthly" as const },
-    { path: "/vendors",   priority: 0.4,  changeFrequency: "yearly" as const },
-    { path: "/dpa",       priority: 0.4,  changeFrequency: "yearly" as const },
   ];
 
   const entries: MetadataRoute.Sitemap = routes.map((r) => ({

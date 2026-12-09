@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import Nav from "@/components/nav";
+import { AppShell } from "@/components/app-shell";
 import {
   Code, Layers, Users, Download, ArrowRight,
   CheckCircle2, Loader2, Link2, Unplug, Zap, AlertCircle,
@@ -288,28 +289,30 @@ function IntegrationsContent() {
     }
   };
 
-  return (
-    <main className="min-h-screen bg-white text-gray-900">
-      <Nav />
+  const pageContent = (
+    <div className="min-h-screen bg-linear-black text-white">
+      <div className={isSignedIn ? "hidden" : ""}>
+        <Nav />
+      </div>
 
       {/* Hero */}
-      <section className="pt-36 pb-16 sm:pt-40 sm:pb-20 px-5 sm:px-8 lg:px-12 bg-[#EFEFEF] overflow-hidden">
+      <section className={isSignedIn ? "pt-10 pb-12 sm:pt-14 sm:pb-16 px-5 sm:px-8 lg:px-12 bg-linear-black overflow-hidden border-b border-linear-secondary/40" : "pt-36 pb-16 sm:pt-40 sm:pb-20 px-5 sm:px-8 lg:px-12 bg-linear-black overflow-hidden border-b border-linear-secondary/40"}>
         <div className="max-w-[1440px] mx-auto text-center">
-          <div className="eyebrow inline-flex items-center gap-2 mb-6 reveal">
+          <div className="eyebrow inline-flex items-center gap-2 mb-6 reveal text-zinc-300 border-white/10 bg-white/5">
             <Link2 size={12} /> Connect your stack
           </div>
-          <h1 className="text-[clamp(2rem,5vw,4.5rem)] font-medium leading-[1.08] tracking-[-0.03em] mb-4">
+          <h1 className="text-[clamp(2rem,5vw,4.5rem)] font-medium leading-[1.08] tracking-[-0.03em] mb-4 text-white">
             Works where<br />
-            <span className="text-gray-400">you already work</span>
+            <span className="text-zinc-400">you already work</span>
           </h1>
-          <p className="text-gray-500 max-w-xl mx-auto text-[14px]">
+          <p className="text-zinc-400 max-w-xl mx-auto text-[14px]">
             Gauge integrates with your CRM, calendar, and communication tools.
           </p>
         </div>
       </section>
 
       {/* Integrations Grid */}
-      <section className="py-12 sm:py-16 lg:py-20 px-5 sm:px-8 lg:px-12">
+      <section className="py-12 sm:py-16 lg:py-20 px-5 sm:px-8 lg:px-12 bg-linear-black">
         <div className="max-w-[1440px] mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {integrations.map((int, i) => {
             const isConfigured = int.provider ? providerStates[int.provider].configured : true;
@@ -319,40 +322,43 @@ function IntegrationsContent() {
                 : "Setup Required"
               : int.status;
             const badgeClass = int.provider && !isConfigured
-              ? "bg-amber-100 text-amber-700"
-              : int.status === "Live" ? "bg-green-100 text-green-700"
-              : int.status === "Coming Soon" ? "bg-yellow-100 text-yellow-700"
-              : int.status === "Business+" ? "bg-[#F26522]/10 text-[#F26522]"
-              : "bg-gray-100 text-gray-500";
+              ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+              : int.status === "Live"
+              ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+              : int.status === "Coming Soon"
+              ? "bg-zinc-800 text-zinc-300 border border-zinc-700/50"
+              : int.status === "Business+"
+              ? "bg-[#F26522]/15 text-[#F26522] border border-[#F26522]/30"
+              : "bg-zinc-800 text-zinc-300 border border-zinc-700/50";
             return (
               <div key={int.name} className="reveal" style={{ transitionDelay: `${i * 0.04}s` }}>
-                <div className="doppel-outer h-full group">
-                  <div className="doppel-inner p-6 h-full flex flex-col">
+                <div className="doppel-outer-dark h-full group">
+                  <div className="doppel-inner-dark bg-linear-surface border-linear-secondary p-6 h-full flex flex-col">
                     <div className="flex items-start justify-between mb-4">
                       {"brandId" in int ? (
                         <BrandLogo id={(int as { brandId: string }).brandId} />
                       ) : (
-                        <div className="w-11 h-11 rounded-xl bg-gray-100 flex items-center justify-center text-gray-500 group-hover:text-gray-900 group-hover:bg-gray-200 transition-all duration-500">
+                        <div className="w-11 h-11 rounded-xl bg-zinc-800/80 border border-linear-secondary flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-zinc-700/80 transition-all duration-500">
                           {(int as { icon: React.ReactNode }).icon}
                         </div>
                       )}
                       <span className={`text-[10px] font-medium px-2.5 py-0.5 rounded-full ${badgeClass}`}>{badgeText}</span>
                     </div>
-                    <h3 className="text-[14px] font-semibold tracking-tight mb-1.5">{int.name}</h3>
-                    <p className="text-[13px] text-gray-500 leading-relaxed flex-1">{int.desc}</p>
+                    <h3 className="text-[14px] font-semibold tracking-tight mb-1.5 text-white">{int.name}</h3>
+                    <p className="text-[13px] text-zinc-400 leading-relaxed flex-1">{int.desc}</p>
                     {int.href ? (
-                      <div className="mt-5 pt-4 border-t border-gray-100 flex justify-end">
+                      <div className="mt-5 pt-4 border-t border-linear-secondary flex justify-end">
                         <a
                           href={int.href}
-                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#F26522] hover:underline"
+                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#F26522] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522] rounded"
                         >
                           Set up →
                         </a>
                       </div>
                     ) : int.provider ? (
-                      <div className="mt-5 pt-4 border-t border-gray-100">
+                      <div className="mt-5 pt-4 border-t border-linear-secondary">
                         {providerStates[int.provider].error && (
-                          <div className="flex items-start gap-2 mb-3 text-[12px] text-red-600 bg-red-50 px-3 py-2 rounded-lg">
+                          <div className="flex items-start gap-2 mb-3 text-[12px] text-red-300 bg-red-500/10 border border-red-500/20 px-3 py-2 rounded-lg">
                             <AlertCircle size={14} className="shrink-0 mt-0.5" />
                             <span>{providerStates[int.provider].error}</span>
                           </div>
@@ -361,31 +367,31 @@ function IntegrationsContent() {
                           <div className="min-w-0">
                             {providerStates[int.provider].connected ? (
                               <>
-                                <div className="flex items-center gap-2 text-[13px] text-green-600">
+                                <div className="flex items-center gap-2 text-[13px] text-emerald-400">
                                   <CheckCircle2 size={15} />
                                   <span>Connected</span>
                                 </div>
                                 {providerStates[int.provider].syncedAt && (
-                                  <p className="text-[11px] text-gray-400 mt-0.5">
+                                  <p className="text-[11px] text-zinc-400 mt-0.5">
                                     Updated {new Date(providerStates[int.provider].syncedAt as string).toLocaleDateString()}
                                   </p>
                                 )}
                               </>
                             ) : isConfigured ? (
                               <>
-                                <div className="flex items-center gap-2 text-[13px] text-gray-600">
+                                <div className="flex items-center gap-2 text-[13px] text-zinc-300">
                                   <Link2 size={15} />
                                   <span>OAuth required</span>
                                 </div>
-                                <p className="text-[11px] text-gray-400 mt-0.5">Connect to save access tokens.</p>
+                                <p className="text-[11px] text-zinc-400 mt-0.5">Connect to save access tokens.</p>
                               </>
                             ) : (
                               <>
-                                <div className="flex items-center gap-2 text-[13px] text-gray-600">
+                                <div className="flex items-center gap-2 text-[13px] text-amber-400">
                                   <AlertCircle size={15} />
                                   <span>Credentials not set</span>
                                 </div>
-                                <p className="text-[11px] text-gray-400 mt-0.5">
+                                <p className="text-[11px] text-zinc-400 mt-0.5">
                                   Server OAuth credentials are not set — contact your workspace admin.
                                 </p>
                               </>
@@ -396,7 +402,7 @@ function IntegrationsContent() {
                             <button
                               onClick={() => disconnectProvider(int.provider)}
                               disabled={providerLoading[int.provider]}
-                              className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full border border-gray-200 text-[11px] font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-50 transition-all disabled:opacity-50"
+                              className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full border border-zinc-700 bg-zinc-800/80 text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-700 transition-all disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
                             >
                               {providerLoading[int.provider] ? (
                                 <Loader2 size={14} className="animate-spin" />
@@ -410,7 +416,7 @@ function IntegrationsContent() {
                               onClick={() => connectProvider(int.provider)}
                               disabled={providerLoading[int.provider] || !isConfigured}
                               title={!isConfigured ? "OAuth credentials not configured" : undefined}
-                              className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F26522] text-white text-[11px] font-semibold hover:bg-[#e05a1a] transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[#F26522]"
+                              className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F26522] text-white text-[11px] font-semibold hover:bg-[#e05a1a] transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[#F26522] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522]"
                             >
                               {providerLoading[int.provider] ? (
                                 <Loader2 size={14} className="animate-spin" />
@@ -432,16 +438,16 @@ function IntegrationsContent() {
 
         {/* CTA */}
         <div className="mt-8 reveal">
-          <div className="doppel-outer group">
-            <div className="doppel-inner p-10 sm:p-14 lg:p-20 text-center relative overflow-hidden">
+          <div className="doppel-outer-dark group">
+            <div className="doppel-inner-dark bg-linear-surface border-linear-secondary p-10 sm:p-14 lg:p-20 text-center relative overflow-hidden">
               <div className="relative z-10">
-                <h2 className="text-[clamp(1.25rem,3vw,2.25rem)] font-medium leading-[1.12] tracking-[-0.02em] mb-3">
+                <h2 className="text-[clamp(1.25rem,3vw,2.25rem)] font-medium leading-[1.12] tracking-[-0.02em] mb-3 text-white">
                   Need a custom integration?
                 </h2>
-                <p className="text-gray-500 mb-8 text-[14px]">We support custom integrations via our REST API and webhooks.</p>
+                <p className="text-zinc-400 mb-8 text-[14px]">We support custom integrations via our REST API and webhooks.</p>
                 <Link
                   href="/sign-up"
-                  className="group inline-flex items-center gap-2 bg-[#F26522] hover:bg-[#e05a1a] text-white text-[13px] rounded-full pl-5 pr-2 py-2 transition-colors duration-300"
+                  className="group inline-flex items-center gap-2 bg-[#F26522] hover:bg-[#e05a1a] text-white text-[13px] rounded-full pl-5 pr-2 py-2 transition-colors duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522]"
                 >
                   <span className="flex flex-col overflow-hidden h-[20px]">
                     <span className="transition-transform duration-500 ease-[cubic-bezier(0.25,0.1,0.25,1)] group-hover:-translate-y-1/2 leading-[20px]">
@@ -458,15 +464,21 @@ function IntegrationsContent() {
           </div>
         </div>
       </section>
-    </main>
+    </div>
   );
+
+  if (isSignedIn) {
+    return <AppShell>{pageContent}</AppShell>;
+  }
+
+  return <main>{pageContent}</main>;
 }
 
 export default function IntegrationsPageClient() {
   return (
     <Suspense fallback={
-      <main className="min-h-screen bg-white text-gray-900 flex items-center justify-center">
-        <Loader2 size={24} className="animate-spin text-gray-400" />
+      <main className="min-h-screen bg-linear-black text-white flex items-center justify-center">
+        <Loader2 size={24} className="animate-spin text-zinc-400" />
       </main>
     }>
       <IntegrationsContent />

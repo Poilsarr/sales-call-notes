@@ -57,4 +57,41 @@ describe('DashboardPage', () => {
       expect(screen.getByText('Analytics failed')).toBeInTheDocument();
     });
   });
+
+  it('renders "Analytics & Intelligence" header title when data loads', async () => {
+    vi.mocked(fetch).mockImplementation(async (url: any) => {
+      const u = String(url);
+      if (u.includes('/api/user')) {
+        return { ok: true, json: async () => ({ hasOnboarded: true }) } as Response;
+      }
+      if (u.includes('/api/analytics')) {
+        return {
+          ok: true,
+          json: async () => ({
+            totalCalls: 5,
+            avgHealthScore: 80,
+            avgCloseProbability: 70,
+            callsByDay: {},
+            scoresByDay: {},
+            sentimentCounts: { positive: 4, neutral: 1, negative: 0 },
+            signals: { budgetSignals: 2, timelineSignals: 3, dmSignals: 1 },
+            conversationSignals: { totalInterruptions: 1, totalQuestionsAsked: 10 },
+            speakerLeaderboard: [],
+            recentCalls: [],
+          }),
+        } as Response;
+      }
+      if (u.includes('/api/billing')) {
+        return { ok: true, json: async () => ({ plan: 'pro', usage: 5, limit: 100 }) } as Response;
+      }
+      return { ok: false, json: async () => ({}) } as Response;
+    });
+
+    render(<DashboardPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: 'Analytics & Intelligence' })).toBeInTheDocument();
+      expect(screen.getByText('Understand your calls, pipeline, and team performance.')).toBeInTheDocument();
+    });
+  });
 });

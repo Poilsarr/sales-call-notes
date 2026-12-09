@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Nav from "@/components/nav";
+import { AppShell } from "@/components/app-shell";
 
 type AdminUser = {
   id: string;
@@ -52,9 +53,9 @@ export default function AdminPage() {
   }, [loadUsers, query]);
 
   return (
-    <div className="min-h-screen bg-linear-black text-white">
-      <Nav />
-      <main id="main" className="mx-auto max-w-7xl px-5 pb-16 pt-32 sm:px-8">
+    <AppShell>
+      <div className="hidden"><Nav /></div>
+      <div className="mx-auto max-w-7xl px-5 pb-16 pt-8 sm:px-8">
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-linear-indigo">Operations</p>
@@ -112,7 +113,7 @@ export default function AdminPage() {
             </div>
           </div>
         )}
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }

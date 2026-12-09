@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 
 export default function IntegrationsPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<div className="min-h-screen bg-linear-black" />}>
       <IntegrationsPageClient />
     </Suspense>
   );

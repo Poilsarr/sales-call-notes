@@ -27,6 +27,7 @@ import {
   buildUploadUrlEndpoint,
   fetchWithBackoff,
   getApiKeyFromSession,
+  getCachedAppOrigin,
   getChunkPlan,
 } from "./shared.js";
 
@@ -434,7 +435,7 @@ async function finalizeUpload() {
     if (!analyzeRes.ok) {
       console.warn(`[Gauge:offscreen] /api/analyze failed (${analyzeRes.status}), attempting direct call persistence fallback`);
       try {
-        const fallbackRes = await fetch(`${APP_ORIGIN}/api/calls`, {
+        const fallbackRes = await fetch(`${getCachedAppOrigin()}/api/calls`, {
           method: "POST",
           headers: buildBearerHeaders(apiKey),
           body: JSON.stringify({

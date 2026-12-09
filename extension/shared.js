@@ -1,7 +1,9 @@
-export const APP_BASE_URL = "https://usegauge.vercel.app";
+export const DEFAULT_APP_ORIGIN = "https://usegauge.vercel.app";
+export const APP_BASE_URL = DEFAULT_APP_ORIGIN;
 // Part 3B: canonical app origin. APP_BASE_URL is kept as an alias so the
 // pre-3B caption pipeline keeps working; new code should use APP_ORIGIN.
-export const APP_ORIGIN = APP_BASE_URL;
+export const APP_ORIGIN = DEFAULT_APP_ORIGIN;
+export const APP_ORIGIN_KEY = "appOrigin";
 export const AUTH_COOKIE_NAME = "__session";
 export const AUTH_STATUS_KEY = "authStatus";
 export const UPLOAD_STATUS_KEY = "uploadStatus";
@@ -10,6 +12,81 @@ export const MAX_PENDING_CAPTIONS = 500;
 export const MAX_CAPTION_CHARS = 4000;
 export const MAX_TRANSCRIPT_CHARS = 500000;
 export const MAX_RETRY_ATTEMPTS = UPLOAD_BACKOFF_MS.length;
+
+let activeAppOrigin = DEFAULT_APP_ORIGIN;
+
+export function setCachedAppOrigin(origin) {
+  if (typeof origin === "string" && origin.trim()) {
+    activeAppOrigin = origin.trim().replace(/\/+$/, "");
+  }
+}
+
+export function getCachedAppOrigin() {
+  return activeAppOrigin || DEFAULT_APP_ORIGIN;
+}
+
+export async function getAppOrigin() {
+  const c = getChrome();
+  if (!c?.storage) return getCachedAppOrigin();
+  try {
+    if (c.storage.session?.get) {
+      const data = await new Promise((res) =>
+        c.storage.session.get({ [APP_ORIGIN_KEY]: null }, res)
+      );
+      if (data?.[APP_ORIGIN_KEY]) {
+        setCachedAppOrigin(data[APP_ORIGIN_KEY]);
+        return data[APP_ORIGIN_KEY];
+      }
+    }
+  } catch {}
+  try {
+    if (c.storage.local?.get) {
+      const data = await new Promise((res) =>
+        c.storage.local.get({ [APP_ORIGIN_KEY]: null }, res)
+      );
+      if (data?.[APP_ORIGIN_KEY]) {
+        setCachedAppOrigin(data[APP_ORIGIN_KEY]);
+        return data[APP_ORIGIN_KEY];
+      }
+    }
+  } catch {}
+  return getCachedAppOrigin();
+}
+
+export async function setAppOrigin(origin) {
+  if (!origin) return;
+  const cleanOrigin = String(origin).trim().replace(/\/+$/, "");
+  setCachedAppOrigin(cleanOrigin);
+  const c = getChrome();
+  if (!c?.storage) return;
+  try {
+    if (c.storage.session?.set) {
+      await new Promise((res) => c.storage.session.set({ [APP_ORIGIN_KEY]: cleanOrigin }, res));
+    }
+  } catch {}
+  try {
+    if (c.storage.local?.set) {
+      await new Promise((res) => c.storage.local.set({ [APP_ORIGIN_KEY]: cleanOrigin }, res));
+    }
+  } catch {}
+}
+
+// Opportunistic cache warmup
+if (typeof chrome !== "undefined" && chrome?.storage) {
+  try {
+    chrome.storage.session?.get?.({ [APP_ORIGIN_KEY]: null }, (data) => {
+      if (data?.[APP_ORIGIN_KEY]) setCachedAppOrigin(data[APP_ORIGIN_KEY]);
+    });
+    chrome.storage.local?.get?.({ [APP_ORIGIN_KEY]: null }, (data) => {
+      if (data?.[APP_ORIGIN_KEY]) setCachedAppOrigin(data[APP_ORIGIN_KEY]);
+    });
+    chrome.storage.onChanged?.addListener?.((changes) => {
+      if (changes[APP_ORIGIN_KEY]?.newValue) {
+        setCachedAppOrigin(changes[APP_ORIGIN_KEY].newValue);
+      }
+    });
+  } catch {}
+}
 
 const PENDING_RETRY_KEY = "pendingRetries";
 const LAST_UPLOAD_KEY = "lastUploadAt";
@@ -27,20 +104,20 @@ export function createLiveSessionId(meetingTitle = "", now = Date.now()) {
   return `ext-${slugifyMeetingTitle(meetingTitle)}-${now}`;
 }
 
-export function buildLiveRecordUrl(sessionId) {
-  return `${APP_BASE_URL}/app/record?liveSessionId=${encodeURIComponent(sessionId)}&source=extension`;
+export function buildLiveRecordUrl(sessionId, origin = getCachedAppOrigin()) {
+  return `${origin}/app/record?liveSessionId=${encodeURIComponent(sessionId)}&source=extension`;
 }
 
-export function buildLiveTranscriptionEndpoint() {
-  return `${APP_BASE_URL}/api/transcribe/live`;
+export function buildLiveTranscriptionEndpoint(origin = getCachedAppOrigin()) {
+  return `${origin}/api/transcribe/live`;
 }
 
-export function buildFinalizeEndpoint() {
-  return `${APP_BASE_URL}/api/transcribe`;
+export function buildFinalizeEndpoint(origin = getCachedAppOrigin()) {
+  return `${origin}/api/transcribe`;
 }
 
-export function buildSignInUrl(returnTo = "/extension/connect") {
-  return `${APP_BASE_URL}/sign-in?redirect_url=${encodeURIComponent(returnTo)}`;
+export function buildSignInUrl(returnTo = "/extension/connect", origin = getCachedAppOrigin()) {
+  return `${origin}/sign-in?redirect_url=${encodeURIComponent(returnTo)}`;
 }
 
 export function normalizeCaptionBatch(captions = [], meetingTitle = "", sessionId = "ext-meeting") {
@@ -78,9 +155,10 @@ function getChrome() {
 export async function getClerkSessionToken() {
   const c = getChrome();
   if (!c?.cookies?.get) return null;
+  const origin = await getAppOrigin();
   try {
     const cookie = await c.cookies.get({
-      url: APP_BASE_URL,
+      url: origin,
       name: AUTH_COOKIE_NAME,
     });
     if (cookie && cookie.value) return cookie.value;
@@ -89,10 +167,11 @@ export async function getClerkSessionToken() {
   }
   // Fallback candidate origins (e.g. local dev / preview environments)
   const fallbackUrls = [
+    origin !== DEFAULT_APP_ORIGIN ? DEFAULT_APP_ORIGIN : null,
     "http://localhost:3000",
     "http://localhost:3003",
     "http://127.0.0.1:3000",
-  ];
+  ].filter(Boolean);
   for (const url of fallbackUrls) {
     try {
       const cookie = await c.cookies.get({ url, name: AUTH_COOKIE_NAME });
@@ -288,35 +367,35 @@ export function buildRecapMarkdown({ meetingTitle = "Meeting", summary = "", act
 
 
 // --- Endpoints (Bearer `cn_live_` / `cn_test_`) ---
-export function buildUploadUrlEndpoint() {
+export function buildUploadUrlEndpoint(origin = getCachedAppOrigin()) {
   // POST { filename, fileSize, contentType } -> { presignedUrl, blobUrl, pathname, contentType }
-  return `${APP_ORIGIN}/api/upload-url`;
+  return `${origin}/api/upload-url`;
 }
 
-export function buildAnalyzeEndpoint() {
+export function buildAnalyzeEndpoint(origin = getCachedAppOrigin()) {
   // POST { blobUrl, filename, ... } -> { id, summary, actionItems, ... } (incl. id)
-  return `${APP_ORIGIN}/api/analyze`;
+  return `${origin}/api/analyze`;
 }
 
-export function buildCallsEndpoint() {
+export function buildCallsEndpoint(origin = getCachedAppOrigin()) {
   // GET Bearer -> { calls: [{ id, filename, createdAt, healthScore, duration, source }] }
-  return `${APP_ORIGIN}/api/v1/calls`;
+  return `${origin}/api/v1/calls`;
 }
 
-export function buildCallDetailUrl(callId) {
-  return `${APP_ORIGIN}/app/calls/${encodeURIComponent(String(callId))}`;
+export function buildCallDetailUrl(callId, origin = getCachedAppOrigin()) {
+  return `${origin}/app/calls/${encodeURIComponent(String(callId))}`;
 }
 
-export function buildKeysExchangeEndpoint() {
-  return `${APP_ORIGIN}/api/v1/keys/exchange`;
+export function buildKeysExchangeEndpoint(origin = getCachedAppOrigin()) {
+  return `${origin}/api/v1/keys/exchange`;
 }
 
-export function buildConnectUrl() {
-  return `${APP_BASE_URL}/extension/connect`;
+export function buildConnectUrl(origin = getCachedAppOrigin()) {
+  return `${origin}/extension/connect`;
 }
 
-export function buildPricingUrl() {
-  return `${APP_BASE_URL}/pricing`;
+export function buildPricingUrl(origin = getCachedAppOrigin()) {
+  return `${origin}/pricing`;
 }
 
 export function getPlanLimits(tier = "free") {
@@ -362,11 +441,12 @@ export function getPlanLimits(tier = "free") {
 
 export async function exchangeSessionTokenForKey(token) {
   try {
+    const origin = await getAppOrigin();
     const headers = {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-    const res = await fetch(buildKeysExchangeEndpoint(), {
+    const res = await fetch(buildKeysExchangeEndpoint(origin), {
       method: "POST",
       headers,
       credentials: "include",
@@ -381,11 +461,12 @@ export async function exchangeSessionTokenForKey(token) {
 
 export async function fetchSessionStatus(tokenOrKey) {
   try {
+    const origin = await getAppOrigin();
     const headers = {
       "Content-Type": "application/json",
       ...(tokenOrKey ? { Authorization: `Bearer ${tokenOrKey}` } : {}),
     };
-    const res = await fetch(buildKeysExchangeEndpoint(), {
+    const res = await fetch(buildKeysExchangeEndpoint(origin), {
       method: "GET",
       headers,
       credentials: "include",
@@ -398,9 +479,9 @@ export async function fetchSessionStatus(tokenOrKey) {
   }
 }
 
-export function buildKeysExchangeDocsUrl() {
+export function buildKeysExchangeDocsUrl(origin = getCachedAppOrigin()) {
   // Docs reference for API keys
-  return `${APP_ORIGIN}/api-docs/v1#post-api-v1-keys-exchange`;
+  return `${origin}/api-docs/v1#post-api-v1-keys-exchange`;
 }
 
 // --- Bearer API key (session storage + persistent fallback) ---

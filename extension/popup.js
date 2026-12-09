@@ -1,10 +1,12 @@
 import {
   APP_BASE_URL,
   MESSAGE_TYPES,
+  buildCallDetailUrl,
   buildConnectUrl,
   buildLiveRecordUrl,
   buildPricingUrl,
   buildSignInUrl,
+  getCachedAppOrigin,
   getPlanLimits,
 } from "./shared.js";
 
@@ -172,7 +174,7 @@ function renderRecap(lastCall) {
   const recapBtn = el("popupRecapBtn");
   if (recapBtn) {
     recapBtn.onclick = () => {
-      const url = lastCall.callUrl || `${APP_BASE_URL}/app/calls/${lastCall.id}`;
+      const url = lastCall.callUrl || (lastCall.id ? buildCallDetailUrl(lastCall.id) : `${getCachedAppOrigin()}/app/calls`);
       chrome.tabs.create({ url });
     };
   }
@@ -226,7 +228,7 @@ el("openApp").addEventListener("click", () => {
         return;
       }
       chrome.tabs.create({
-        url: sessionId ? buildLiveRecordUrl(sessionId) : `${APP_BASE_URL}/app`,
+        url: sessionId ? buildLiveRecordUrl(sessionId) : `${getCachedAppOrigin()}/app`,
       });
     },
   );
@@ -253,7 +255,7 @@ el("popupRecordBtn")?.addEventListener("click", async () => {
 });
 
 el("viewHistory").addEventListener("click", () => {
-  chrome.tabs.create({ url: `${APP_BASE_URL}/app/calls` });
+  chrome.tabs.create({ url: `${getCachedAppOrigin()}/app/calls` });
 });
 
 el("openPanel").addEventListener("click", async () => {
@@ -279,7 +281,7 @@ el("upgradeBtn")?.addEventListener("click", () => {
 });
 
 el("headerSettings")?.addEventListener("click", () => {
-  chrome.tabs.create({ url: `${APP_BASE_URL}/app` });
+  chrome.tabs.create({ url: `${getCachedAppOrigin()}/app` });
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {

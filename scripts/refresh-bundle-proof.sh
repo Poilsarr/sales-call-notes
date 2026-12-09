@@ -16,15 +16,19 @@ trap 'rm -f "$TMP"' EXIT
 # connect at build time (matches the workaround used everywhere else).
 REDIS_HOST=disabled REDIS_PORT=0 npx next build 2>&1 > "$TMP"
 
-# Extract the Route table lines only.
-grep -E '^[\xe2\x94\x9c\xe2\x94\x94\xe2\x94\x8c]\s*[\xef\xac\x80\xe2\x88\x86\xce\x9b]\s+' "$TMP" > "$OUT"
+# Extract the Route table lines only (same pattern the gate test documents).
+# Write to a temp file FIRST: the previous version redirected straight into
+# $OUT, so a grep miss (locale/pattern drift) truncated the proof to 0 bytes
+# and aborted under `set -e` — leaving an empty proof that failed the gate.
+grep -E '^[├└┌] [ƒ○λ] ' "$TMP" > "$TMP.proof" || true
 
-LINE_COUNT=$(wc -l < "$OUT" | tr -d ' ')
+LINE_COUNT=$(wc -l < "$TMP.proof" | tr -d ' ')
 if [ "$LINE_COUNT" -lt 10 ]; then
   echo "❌ proof extraction got only $LINE_COUNT lines — build output format may have changed"
   cat "$TMP" | tail -20
   exit 1
 fi
 
+mv "$TMP.proof" "$OUT"
 echo "✓ wrote $OUT ($LINE_COUNT routes)"
 head -5 "$OUT"

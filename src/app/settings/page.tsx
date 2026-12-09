@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useAuth, useUser } from "@clerk/nextjs";
 import { useRouter, useSearchParams } from "next/navigation";
 import Nav from "@/components/nav";
+import { AppShell } from "@/components/app-shell";
 import TeamBrandingForm from "@/components/team-branding-form";
 import TeamVocabularySettings from "@/components/team-vocabulary-settings";
 import CompanyCompetitorSettings from "@/components/company-competitor-settings";
@@ -203,16 +204,14 @@ function SettingsContent({ user }: { user: ReturnType<typeof useUser>["user"] })
   };
 
   return (
-    <>
-      <Nav />
-    <main id="main" className="min-h-screen bg-linear-black text-white">
-
+    <AppShell>
+      <div className="hidden"><Nav /></div>
       <ToasterHost />
-      <div className="max-w-7xl mx-auto px-6 pt-28 pb-24">
+      <div className="max-w-7xl mx-auto px-6 py-8 pb-24">
         <div className="flex flex-col lg:flex-row gap-8">
           {/* Sidebar */}
           <aside className="lg:w-64 shrink-0">
-            <div className="sticky top-28">
+            <div className="sticky top-8">
               <h1 className="text-2xl font-medium tracking-tight mb-6">Settings</h1>
               <NavTabs tabs={tabs} active={tab} onChange={setTab} orientation="vertical" />
             </div>
@@ -549,8 +548,7 @@ function SettingsContent({ user }: { user: ReturnType<typeof useUser>["user"] })
           </div>
         </div>
       </div>
-    </main>
-    </>
+    </AppShell>
   );
 }
 

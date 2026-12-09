@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useUser } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import Nav from "@/components/nav";
+import { AppShell } from "@/components/app-shell";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Section } from "@/components/ui/section";
 import { StatGrid } from "@/components/ui/stat-grid";
@@ -205,9 +206,9 @@ export default function DashboardPage() {
 
   if (loading || !onboardChecked) {
     return (
-      <div className="min-h-screen bg-linear-black text-white">
-        <Nav />
-        <div className="max-w-7xl mx-auto px-6 py-12">
+      <AppShell>
+        <div className="hidden"><Nav /></div>
+        <div className="max-w-7xl mx-auto px-6 py-8">
           {/* Header skeleton */}
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-10">
             <div>
@@ -232,15 +233,15 @@ export default function DashboardPage() {
             <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-6 lg:col-span-2 h-[180px]" />
           </div>
         </div>
-      </div>
+      </AppShell>
     );
   }
 
   if (error || !data) {
     const message = error || "No analytics data available yet.";
     return (
-      <div className="min-h-screen bg-linear-black text-white flex flex-col">
-        <Nav />
+      <AppShell>
+        <div className="hidden"><Nav /></div>
         <div className="flex-1 flex items-center justify-center px-6 py-24">
           <div className="max-w-md w-full text-center">
             <div className="w-12 h-12 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center mx-auto mb-5">
@@ -256,40 +257,43 @@ export default function DashboardPage() {
             </button>
           </div>
         </div>
-      </div>
+      </AppShell>
     );
   }
 
   return (
-    <div className="min-h-screen bg-linear-black text-white">
-      <Nav />
-      <div className="max-w-7xl mx-auto px-6 py-12">
+    <AppShell>
+      <div className="hidden"><Nav /></div>
+      <div className="max-w-7xl mx-auto px-6 py-8 pb-16">
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-10">
           <div>
-            <h1 className="text-2xl font-medium tracking-tight">Analytics</h1>
-            <p className="text-white/40 text-sm mt-1">Understand your calls, pipeline, and team performance.</p>
+            <h1 className="text-2xl font-medium tracking-tight">Analytics & Intelligence</h1>
+            <p className="text-zinc-400 text-sm mt-1">Understand your calls, pipeline, and team performance.</p>
           </div>
 
-          <div className="flex items-center gap-2 p-1 rounded-xl bg-linear-black border border-linear-secondary">
+          <div className="flex items-center gap-2 p-1 rounded-xl bg-linear-black border border-linear-secondary" role="toolbar" aria-label="Dashboard scope and timeframe filters">
             {(["personal", "team"] as const).map((value) => (
               <button
                 key={value}
                 onClick={() => setScope(value)}
-                className={`px-4 py-2 rounded-lg text-xs font-medium transition ${
-                  scope === value ? "bg-white text-linear-black" : "text-white/50 hover:text-white"
+                aria-pressed={scope === value}
+                className={`px-4 py-2 rounded-lg text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522] ${
+                  scope === value ? "bg-white text-linear-black" : "text-zinc-300 hover:text-white"
                 }`}
               >
                 {value === "personal" ? "Personal" : "Team"}
               </button>
             ))}
-            <div className="w-px h-5 bg-white/10 mx-1" />
+            <div className="w-px h-5 bg-white/10 mx-1" aria-hidden="true" />
             {[7, 30, 90].map((d) => (
               <button
                 key={d}
                 onClick={() => setDays(d)}
-                className={`px-3 py-2 rounded-lg text-xs font-medium transition ${
-                  days === d ? "bg-white/10 text-white" : "text-white/40 hover:text-white"
+                aria-pressed={days === d}
+                aria-label={`Show ${d} days`}
+                className={`px-3 py-2 rounded-lg text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522] ${
+                  days === d ? "bg-white/20 text-white" : "text-zinc-300 hover:text-white"
                 }`}
               >
                 {d}d
@@ -305,13 +309,13 @@ export default function DashboardPage() {
             </div>
             <div className="flex-1">
               <h3 className="text-sm font-semibold text-white mb-1">No calls yet</h3>
-              <p className="text-xs text-white/50">
+              <p className="text-xs text-zinc-400">
                 Upload an MP3, record in browser, or pipe from the Chrome extension. Your first call shows up here in under 60 seconds.
               </p>
             </div>
             <a
               href="/app/record"
-              className="px-5 py-2.5 rounded-full bg-[#F26522] hover:bg-[#e05a1a] text-white text-xs font-semibold transition-colors shrink-0"
+              className="px-5 py-2.5 rounded-full bg-[#F26522] hover:bg-[#e05a1a] text-white text-xs font-semibold transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522]"
             >
               Upload your first call
             </a>
@@ -418,12 +422,12 @@ export default function DashboardPage() {
                   </div>
                   {chatResult.relevantCalls?.length > 0 && (
                     <div className="mt-3 pt-3 border-t border-white/5">
-                      <div className="text-[11px] text-white/40 uppercase tracking-wider mb-2">Source calls</div>
+                      <div className="text-[11px] text-zinc-400 uppercase tracking-wider mb-2">Source calls</div>
                       {chatResult.relevantCalls.map((c: any) => (
-                        <div key={c.id} className="flex items-center gap-2 text-xs text-white/60 py-1">
+                        <div key={c.id} className="flex items-center gap-2 text-xs text-zinc-300 py-1">
                           <FileText className="w-3 h-3" />
                           <span className="truncate">{c.displayName ?? c.filename}</span>
-                          <span className="text-white/30 shrink-0">{new Date(c.date).toLocaleDateString()}</span>
+                          <span className="text-zinc-400 shrink-0">{new Date(c.date).toLocaleDateString()}</span>
                         </div>
                       ))}
                     </div>
@@ -431,8 +435,8 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <div className="h-full flex flex-col justify-center items-center text-center p-6 rounded-xl bg-linear-black border border-linear-secondary border-dashed">
-                  <Brain className="w-8 h-8 text-white/10 mb-3" />
-                  <p className="text-sm text-white/40">Ask about objections, next steps, or buyer sentiment.</p>
+                  <Brain className="w-8 h-8 text-white/20 mb-3" />
+                  <p className="text-sm text-zinc-400">Ask about objections, next steps, or buyer sentiment.</p>
                 </div>
               )}
               </div>
@@ -457,7 +461,7 @@ export default function DashboardPage() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle>Health score trend</CardTitle>
-                <span className="text-xs text-white/40">Avg {data.avgHealthScore}%</span>
+                <span className="text-xs text-zinc-400">Avg {data.avgHealthScore}%</span>
               </div>
             </CardHeader>
             <CardContent>
@@ -495,7 +499,7 @@ export default function DashboardPage() {
                   />
                   <div className="pt-3 border-t border-white/5">
                     <div className="flex items-center justify-between text-sm">
-                      <span className="text-white/50">Plan</span>
+                      <span className="text-zinc-300">Plan</span>
                       <span className="text-white font-medium">{billing.planName}</span>
                     </div>
                   </div>
@@ -506,7 +510,7 @@ export default function DashboardPage() {
                   <ProgressBar label="Minutes" sublabel="0 / 300" value={0} max={300} color="indigo" />
                   <div className="pt-3 border-t border-white/5">
                     <div className="flex items-center justify-between text-sm">
-                      <span className="text-white/50">Plan</span>
+                      <span className="text-zinc-300">Plan</span>
                       <span className="text-white font-medium">Free</span>
                     </div>
                   </div>
@@ -579,7 +583,7 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent>
               {data.speakerLeaderboard.length === 0 ? (
-                <p className="text-sm text-white/30">No speaker analytics available yet.</p>
+                <p className="text-sm text-zinc-400">No speaker analytics available yet.</p>
               ) : (
                 <div className="space-y-2">
                   {data.speakerLeaderboard.map((speaker, idx) => (
@@ -588,15 +592,15 @@ export default function DashboardPage() {
                       className="flex items-center justify-between p-3 rounded-xl bg-linear-black border border-linear-secondary"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-6 h-6 rounded-lg bg-white/5 flex items-center justify-center text-xs text-white/50 font-medium">
+                        <div className="w-6 h-6 rounded-lg bg-white/5 flex items-center justify-center text-xs text-zinc-300 font-medium">
                           {idx + 1}
                         </div>
                         <div>
                           <div className="text-sm font-medium text-white">{speaker.speaker}</div>
-                          <div className="text-[11px] text-white/40">{speaker.calls} calls</div>
+                          <div className="text-[11px] text-zinc-400">{speaker.calls} calls</div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-4 text-xs text-white/50">
+                      <div className="flex items-center gap-4 text-xs text-zinc-400">
                         <span>{speaker.questionsAsked} questions</span>
                         <span>{speaker.interruptions} interruptions</span>
                       </div>
@@ -613,14 +617,15 @@ export default function DashboardPage() {
           <Card>
             <CardContent className="p-0">
               {data.recentCalls.length === 0 ? (
-                <div className="p-8 text-center text-sm text-white/30">No recent calls.</div>
+                <div className="p-8 text-center text-sm text-zinc-400">No recent calls.</div>
               ) : (
                 <div className="divide-y divide-white/5">
                   {data.recentCalls.map((call) => (
                     <a
                       key={call.id}
                       href={`/app/calls/${call.id}`}
-                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-6 py-4 hover:bg-white/[0.02] transition group"
+                      aria-label={`View call details for ${call.displayName ?? call.filename}`}
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-6 py-4 hover:bg-white/[0.04] transition group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522]"
                     >
                       <div className="flex items-center gap-4 min-w-0">
                         <div className="w-9 h-9 rounded-xl bg-[#F26522]/10 flex items-center justify-center text-[#F26522] shrink-0">
@@ -630,7 +635,7 @@ export default function DashboardPage() {
                           <p className="text-sm font-medium text-white truncate group-hover:text-[#F26522] transition">
                             {call.displayName ?? call.filename}
                           </p>
-                          <p className="text-[11px] text-white/40">
+                          <p className="text-[11px] text-zinc-400">
                             {new Date(call.date).toLocaleDateString()}
                             {call.ownerName ? ` · ${call.ownerName}` : ""}
                           </p>
@@ -641,12 +646,12 @@ export default function DashboardPage() {
                         {call.sentiment && (
                           <Badge variant={getSentimentVariant(call.sentiment)}>{call.sentiment}</Badge>
                         )}
-                        <span className="text-xs text-white/40">{call.actionItemCount} items</span>
+                        <span className="text-xs text-zinc-400">{call.actionItemCount} items</span>
                         {call.closeProbability && (
-                          <span className="text-xs text-[#F26522]">{Math.round(call.closeProbability)}% close</span>
+                          <span className="text-xs text-[#F26522] font-medium">{Math.round(call.closeProbability)}% close</span>
                         )}
                         {call.topObjection && (
-                          <span className="text-xs text-red-400/70 flex items-center gap-1 truncate max-w-[200px]">
+                          <span className="text-xs text-red-400 flex items-center gap-1 truncate max-w-[200px]">
                             <AlertTriangle className="w-3 h-3" /> {call.topObjection}
                           </span>
                         )}
@@ -659,7 +664,7 @@ export default function DashboardPage() {
           </Card>
         </Section>
       </div>
-    </div>
+    </AppShell>
   );
 }
 
@@ -678,9 +683,9 @@ function SignalBar({
   return (
     <div>
       <div className="flex items-center gap-2 mb-2">
-        <span className="text-white/40">{icon}</span>
-        <span className="text-xs font-medium text-white/60">{label}</span>
-        <span className="text-xs text-white/40 ml-auto">
+        <span className="text-zinc-400">{icon}</span>
+        <span className="text-xs font-medium text-zinc-300">{label}</span>
+        <span className="text-xs text-zinc-400 ml-auto">
           {count}/{total}
         </span>
       </div>
@@ -695,8 +700,8 @@ function MiniStat({ label, value, icon }: { label: string; value: number; icon: 
   return (
     <div className="flex items-center justify-between p-4 rounded-xl bg-linear-black border border-linear-secondary">
       <div className="flex items-center gap-3">
-        <span className="text-white/30">{icon}</span>
-        <span className="text-sm text-white/60">{label}</span>
+        <span className="text-zinc-400">{icon}</span>
+        <span className="text-sm text-zinc-300">{label}</span>
       </div>
       <span className="text-lg font-semibold text-white">{value}</span>
     </div>

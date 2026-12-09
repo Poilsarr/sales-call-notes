@@ -12,6 +12,7 @@
  * key from chrome.storage.session instead of the Clerk cookie.
  */
 import {
+  APP_BASE_URL,
   MAX_PENDING_CAPTIONS,
   MAX_RETRY_ATTEMPTS,
   MESSAGE_TYPES,
@@ -23,14 +24,17 @@ import {
   fetchSessionStatus,
   formatMomentTag,
   getApiKeyFromSession,
+  getAppOrigin,
   getClerkSessionToken,
   nextBackoffDelay,
   normalizeCaptionBatch,
   recordUploadError,
   setApiKeyInSession,
+  setAppOrigin,
 } from "./shared.js";
 
 const STORAGE_DEFAULTS = {
+  appOrigin: "https://usegauge.vercel.app",
   pendingCaptions: [],
   liveSessionId: null,
   liveMeetingTitle: "",
@@ -196,7 +200,8 @@ async function queueFinalize({ sessionId, meetingTitle, captions }) {
     form.set("transcript", transcript);
     form.set("captionsCount", String(captions.length));
 
-    const response = await fetch(buildFinalizeEndpoint(), {
+    const origin = await getAppOrigin();
+    const response = await fetch(buildFinalizeEndpoint(origin), {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}` },
       body: form,
@@ -230,7 +235,7 @@ async function queueFinalize({ sessionId, meetingTitle, captions }) {
 
     const result = await response.json().catch(() => null);
     const callId = result?.id || result?.callId || sessionId;
-    const callUrl = result?.callUrl || (callId ? `${APP_BASE_URL}/app/calls/${callId}` : "");
+    const callUrl = result?.callUrl || (callId ? `${origin}/app/calls/${callId}` : "");
     const lastAnalyzedCall = {
       id: callId,
       callUrl,
@@ -338,6 +343,9 @@ if (hasChrome() && chrome.runtime?.onMessage) {
 
     if (message.type === MESSAGE_TYPES.AUTH_SYNC) {
       (async () => {
+        if (message.appOrigin) {
+          await setAppOrigin(message.appOrigin);
+        }
         if (message.apiKey) {
           await setApiKeyInSession(message.apiKey);
         } else {
@@ -356,7 +364,10 @@ if (hasChrome() && chrome.runtime?.onMessage) {
         const plan = (message.plan || existingAuth.plan || "free").toLowerCase();
         const email = message.user?.email || existingAuth.email || "";
         const status = { state: "signed_in", plan, email, at: Date.now() };
-        await setStored({ authStatus: status });
+        await setStored({
+          authStatus: status,
+          ...(message.appOrigin ? { appOrigin: message.appOrigin } : {}),
+        });
         sendResponse?.({ ok: true, status });
       })().catch((err) => {
         sendResponse?.({ ok: false, error: err?.message });
@@ -637,7 +648,12 @@ if (hasChrome() && chrome.runtime?.onMessage) {
     chrome.cookies.onChanged.addListener((changeInfo) => {
       const domain = changeInfo?.cookie?.domain || "";
       const name = changeInfo?.cookie?.name || "";
-      if (name === "__session" || domain.includes("usegauge.vercel.app")) {
+      if (
+        name === "__session" ||
+        domain.includes("usegauge.vercel.app") ||
+        domain.includes("localhost") ||
+        domain.includes("127.0.0.1")
+      ) {
         if (cookieDebounceTimer) clearTimeout(cookieDebounceTimer);
         cookieDebounceTimer = setTimeout(() => {
           refreshAuthStatus().catch(() => {});

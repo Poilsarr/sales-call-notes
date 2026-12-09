@@ -1,7 +1,7 @@
 import { auth, currentUser } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import prisma from '@/lib/prisma';
-import { AppSidebar } from '@/components/app-sidebar';
+import { AppShell } from '@/components/app-shell';
 import { AppBanners } from '@/components/app-banners';
 import OnboardingChecklist from '@/components/onboarding-checklist';
 import { Toaster } from 'sonner';
@@ -25,15 +25,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     : null;
 
   return (
-    <div className="flex h-screen bg-linear-black">
-      <AppSidebar user={userData} />
-      <main id="main" className="flex-1 overflow-y-auto">
-        <AppBanners />
-        <div className="p-8">
-          <OnboardingChecklist />
-          {children}
-        </div>
-      </main>
+    <AppShell user={userData}>
+      <AppBanners />
+      <div className="p-8">
+        <OnboardingChecklist />
+        {children}
+      </div>
       <Toaster
         position="top-right"
         theme="dark"
@@ -45,6 +42,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           },
         }}
       />
-    </div>
+    </AppShell>
   );
 }

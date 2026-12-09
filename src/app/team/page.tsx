@@ -5,6 +5,7 @@ import { useUser, useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Nav from "@/components/nav";
+import { AppShell } from "@/components/app-shell";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Section } from "@/components/ui/section";
@@ -219,26 +220,21 @@ export default function TeamPage() {
 
   if (loading) {
     return (
-    <>
-      <Nav />
-      <main id="main" className="min-h-screen bg-linear-black text-white">
-
-        <div className="max-w-6xl mx-auto px-6 pt-32 pb-20">
+      <AppShell>
+        <div className="hidden"><Nav /></div>
+        <div className="max-w-6xl mx-auto px-6 py-12">
           <div className="flex items-center justify-center h-64">
             <Loader2 className="w-6 h-6 animate-spin text-linear-indigo" />
           </div>
         </div>
-      </main>
-    </>
-  );
+      </AppShell>
+    );
   }
 
   return (
-    <>
-      <Nav />
-    <main id="main" className="min-h-screen bg-linear-black text-white">
-
-      <div className="max-w-6xl mx-auto px-6 pt-28 pb-24">
+    <AppShell>
+      <div className="hidden"><Nav /></div>
+      <div className="max-w-6xl mx-auto px-6 py-8 pb-24">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-10">
           <div>
@@ -475,8 +471,7 @@ export default function TeamPage() {
           </Card>
         </Section>
       </div>
-    </main>
-    </>
+    </AppShell>
   );
 }
 

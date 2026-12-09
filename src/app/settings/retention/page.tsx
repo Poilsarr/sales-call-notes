@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Nav from "@/components/nav";
+import { AppShell } from "@/components/app-shell";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AlertTriangle, Clock, Loader2, ShieldCheck, Trash2 } from "lucide-react";
 
@@ -71,10 +72,9 @@ export default function RetentionSettingsPage() {
   }
 
   return (
-    <>
-      <Nav />
-      <main id="main" className="min-h-screen bg-linear-black text-white">
-        <div className="max-w-3xl mx-auto px-6 pt-28 pb-24 space-y-6">
+    <AppShell>
+      <div className="hidden"><Nav /></div>
+      <div className="max-w-3xl mx-auto px-6 py-8 pb-24 space-y-6">
           <div>
             <Link
               href="/settings?tab=security"
@@ -219,7 +219,6 @@ export default function RetentionSettingsPage() {
             </CardContent>
           </Card>
         </div>
-      </main>
-    </>
+    </AppShell>
   );
 }

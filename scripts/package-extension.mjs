@@ -58,6 +58,8 @@ const ALLOWED_HOST_PERMISSIONS = new Set([
   "https://usegauge.vercel.app/*",
   "http://localhost/*",
   "http://127.0.0.1/*",
+  "http://localhost:*/*",
+  "http://127.0.0.1:*/*",
 ]);
 
 const SEMVER_RE =

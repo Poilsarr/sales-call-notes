@@ -1,15 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import prisma from "@/lib/prisma";
-
-function isAdminEmail(email?: string | null) {
-  const allowlist = (process.env.ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((value) => value.trim().toLowerCase())
-    .filter(Boolean);
-
-  return Boolean(email && allowlist.includes(email.toLowerCase()));
-}
+import { isAdminEmail } from "@/lib/admin-allowlist";
 
 export async function GET(req: NextRequest) {
   const { userId } = await auth();

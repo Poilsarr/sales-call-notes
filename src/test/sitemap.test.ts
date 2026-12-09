@@ -8,7 +8,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
 
 import sitemap from "@/app/sitemap";
 
-const STATIC_ROUTE_COUNT = 24;
+const STATIC_ROUTE_COUNT = 21;
 const SITE_URL = "https://usegauge.com";
 
 const staticPathCount = (entries: { url: string }[]) =>
@@ -59,5 +59,18 @@ describe("sitemap()", () => {
 
     expect(entries).toHaveLength(STATIC_ROUTE_COUNT);
     expect(staticPathCount(entries)).toBe(0);
+  });
+
+  it("never lists routes without a real page (phantom-route guard)", async () => {
+    mocks.prisma.call.findMany.mockResolvedValue([]);
+
+    const entries = await sitemap();
+
+    // These 404'ed on prod while still listed (found in the 2026-11-10 audit).
+    // If one comes back, either the page was added — then ALSO update
+    // STATIC_ROUTE_COUNT, or the sitemap regressed — then fix the array.
+    for (const phantom of ["/integrations-marketing", "/vendors", "/dpa"]) {
+      expect(entries.some((e) => e.url === `${SITE_URL}${phantom}`)).toBe(false);
+    }
   });
 });

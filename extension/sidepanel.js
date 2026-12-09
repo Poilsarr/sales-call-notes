@@ -20,6 +20,7 @@ import {
   escapeHtml,
   formatDuration,
   getApiKeyFromSession,
+  getCachedAppOrigin,
   getPlanLimits,
   isValidApiKeyFormat,
   setApiKeyInSession,
@@ -379,7 +380,7 @@ function renderCalls(calls) {
     const id = call?.id == null ? "" : String(call.id);
     const isFav = favoriteCallIds.has(id);
     const displayTitle = customCallTitles[id] || call?.title || call?.filename || `Call ${id.slice(0, 8) || "untitled"}`;
-    const callUrl = id ? buildCallDetailUrl(id) : `${APP_ORIGIN}/app/calls`;
+    const callUrl = id ? buildCallDetailUrl(id) : `${getCachedAppOrigin()}/app/calls`;
 
     const li = document.createElement("li");
     li.className = "call-item";
@@ -520,7 +521,7 @@ function renderCalls(calls) {
       const apiKey = await getApiKeyFromSession();
       if (apiKey && id) {
         try {
-          await fetch(`${APP_ORIGIN}/api/calls/${id}`, {
+          await fetch(`${getCachedAppOrigin()}/api/calls/${id}`, {
             method: "PATCH",
             headers: {
               "Content-Type": "application/json",
@@ -645,7 +646,7 @@ async function loadCalls(options = {}) {
         list.innerHTML = "";
         const li = document.createElement("li");
         li.className = "sub";
-        li.textContent = buildManualUploadInstructions(`${APP_ORIGIN}/app/calls`);
+        li.textContent = buildManualUploadInstructions(`${getCachedAppOrigin()}/app/calls`);
         list.appendChild(li);
       }
     } finally {

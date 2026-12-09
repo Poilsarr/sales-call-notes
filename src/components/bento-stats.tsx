@@ -18,6 +18,8 @@ export function StatCard({ title, value, subtitle, trend, delay = 0, loading }: 
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, delay, ease: [0.32, 0.72, 0, 1] }}
       className="doppel-outer-dark"
+      role="region"
+      aria-label={`${title}: ${value}${subtitle ? ` — ${subtitle}` : ''}`}
     >
       <div className="doppel-inner-dark p-6">
         <p className="text-sm text-zinc-400 mb-1">{title}</p>
@@ -27,7 +29,7 @@ export function StatCard({ title, value, subtitle, trend, delay = 0, loading }: 
           <p className="text-3xl font-semibold text-white">{value}</p>
         )}
         {subtitle && (
-          <p className="text-sm text-zinc-500 mt-1">{subtitle}</p>
+          <p className="text-sm text-zinc-400 mt-1">{subtitle}</p>
         )}
       </div>
     </motion.div>

@@ -31,7 +31,9 @@
     "https://*.zoom.us/*",
     "https://usegauge.vercel.app/*",
     "http://localhost/*",
-    "http://127.0.0.1/*"
+    "http://127.0.0.1/*",
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*"
   ],
   "action": {
     "default_popup": "popup.html",
@@ -64,7 +66,9 @@
       "matches": [
         "https://usegauge.vercel.app/*",
         "http://localhost/*",
-        "http://127.0.0.1/*"
+        "http://127.0.0.1/*",
+        "http://localhost:*/*",
+        "http://127.0.0.1:*/*"
       ],
       "js": ["bridge.js"],
       "run_at": "document_idle"

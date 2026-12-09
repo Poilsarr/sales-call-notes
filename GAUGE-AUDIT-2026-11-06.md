@@ -1,0 +1,221 @@
+# Gauge — Full Product & Market Audit (2026-11-06)
+
+**Scope:** every page of usegauge.vercel.app (live, signed-in as a real QA account), the local repo (`main`, incl. the uncommitted "market readiness" WIP), the Chrome extension, CI/test gates, infra/CSP, and go-to-market.
+
+---
+
+## 1. Verdict
+
+Gauge is a well-built product with a polished surface and a smart wedge (competitor detection in sales calls). Architecture is clean (Next 15 App Router, Clerk, Prisma/Neon, Vercel Blob, Paddle). Test coverage is unusually good (1,500+ unit tests + self-verifying "proof" gates).
+
+**But it is not ready to sell today, for one total blocker:** the AI providers are dead in production. Every new call a user uploads gets `"Analysis unavailable — the AI provider returned an error."` I reproduced this live on prod with a real spoken WAV file: transcription worked (real transcript, diarized, timestamps), the Call row was created — and the summary/AI analysis failed. The local proof gate confirms the same keys fail everyone: OpenAI → `401 Invalid API Key`, Groq → `401 Invalid API Key`, Anthropic → `invalid x-api-key`, and `scripts/.proof-openai.json` records `ok: false`. **Fix this before anything else. Rotate OPENAI_API_KEY / GROQ_API_KEY in Vercel → rerun `node scripts/prove-openai.mjs` → confirm a real call on prod returns a summary.**
+
+Second blocker: Clerk on prod is a **Development-mode instance** (`pk_test_…`, "Development mode" UI badge, 100-user cap). Rotate to a production instance (Clerk dashboard) + matching key pair in Vercel (mismatch = the exact "can't log in" trap documented in `src/middleware.ts` comments).
+
+Third: the repo contains ~1,000 lines of **uncommitted, unpushed WIP** (the 2026-11-05 "market readiness" plan) that fixes the worst user-facing bugs — including the onboarding fakeout and the dashboard dead links. Prod is still running the old build. Verify + commit + deploy it.
+
+---
+
+## 2. What I verified end-to-end (evidence, not vibes)
+
+| Check | Method | Result |
+|---|---|---|
+| Full prod crawl signed-in | Real Chromium tab as QA user | All pages load; no broken shells |
+| "Stuck Loading..." freeze | Root-cause: rAF-gated `$RV` swap in occluded tab; forced `$RV($RB)` replay completes swap; **real Chrome headless dump of `/` and `/pricing`: 1 final `<main>`, 0 stranded templates, correct `<h1>`** | **Sandbox artifact, NOT a product bug.** Lighthouse: a11y 0.96, best-practices 1.0, SEO 1.0 |
+| Onboarding funnel (prod, old build) | Live click-through | Old build's step 1 does NOT upload (Continue just advances → empty dashboard) = the "fakeout" |
+| Onboarding funnel (WIP build, localhost) | Real file via browser upload; network + state watched | File accepted (`Ready to transcribe`), button enables, `POST /api/analyze {FD[file,template]}` fires — wiring correct |
+| Full pipeline on prod | `POST /api/analyze` with 33s real-speech WAV | `200` in 22s: **transcript + segments created, Call row `cmw57prls0002h52q3m7f3vgu` created (visible in /api/calls & dashboard), summary failed: "AI provider returned an error"** → prod key rotation required |
+| Presigned upload path | Code review + CSP audit | `/api/upload-url` → `*.private.blob.vercel-storage.com` PUT was **blocked by prod CSP** (`connect-src` lacked the host) — fixed in this audit |
+| CSP | Console + code | paddle.js blocked (`script-src` lacked `cdn.paddle.com`), clerk-telemetry blocked, Paddle checkout iframe blocked — fixed in this audit |
+| Tests | `npx vitest run` (full) | see §6 for final numbers; baseline 1561 passed, 2 "proof freshness" failures — real signal, not noise (dead keys) |
+| Types | `npx tsc --noEmit` | 0 errors |
+| Tests (targeted after my edits) | sidebar/shell/onboarding/dashboard/billing/middleware | all pass incl. new admin-gating tests + 3 middleware suites |
+| Extension | manifest + bridge audit | sane MV3 (see §5) |
+
+---
+
+## 3. Bugs found & their status
+
+### Fixed in this audit (code in working tree)
+
+1. **CSP blocked Paddle checkout.** `script-src` lacked `https://cdn.paddle.com` → the billing script never even loaded on `/app/record` & retention settings (console error), and Paddle's checkout iframe was blocked by `frame-src`. → Added `https://cdn.paddle.com` (script), `https://*.paddle.com` (frame), in `src/middleware.ts`.
+2. **CSP blocks clerk-telemetry** → noisy console errors on every page. → Added `https://clerk-telemetry.com` to `connect-src`.
+3. **CSP blocked Vercel Blob presigned uploads** (`connect-src` lacked `*.blob.vercel-storage.com`) — silent failure class for any >4MB upload on prod (record page, WIP onboarding slow path, extension). → Added `https://*.blob.vercel-storage.com` + `https://*.vercel-storage.com` to `connect-src`.
+4. **"Admin" sidebar link shown to every free user.** The API 403s correctly, but the link was a UX lie. → New shared allowlist util `src/lib/admin-allowlist.ts`, new `GET /api/admin/session` (boolean verdict only — never the list), `AppSidebar` fetches it on mount and filters the Admin item; tests updated (hidden for non-admins, shown when session says admin).
+### Already fixed in the uncommitted WIP (verified working, needs deploy)
+
+5. Onboarding step-1 "fakeout" (file captured then dropped on step change) → real upload + progress UI + routes to the call. Verified locally: file→POST/analyze wiring fires.
+6. Dashboard "Recent calls" linked to 404 `/calls/:id` → fixed to `/app/calls/:id` (+ regression test).
+7. Unified dark app shell (AppShell/AppSidebar, mobile drawer) + `/integrations` dark-mode + WCAG contrast upgrades + plan-name fallback in billing banner.
+
+### False alarms (worth keeping on record)
+
+8. "Stuck on Loading…" — **not** a product bug (see §2). Real Chrome renders final content in one pass.
+9. "Go to dashboard button is dead" — the old build's button navigated fine; the real issue was the fakeout (fixed in WIP).
+10. "Onboarding upload doesn't create a call row" — **the row IS created** even when summarization fails (proven on prod today).
+
+### Ops queue (cannot be fixed from the repo)
+
+11. 🔴 **Rotate AI keys in Vercel** (OpenAI + Groq; both 401 right now). Validate each with `node scripts/prove-openai.mjs`, then re-test one real call. Optionally move Anthropic off the list if unused.
+12. 🔴 **Move Clerk to a production instance** (prod currently dev-mode, 100-user cap). Install v4 keys as a matching pair; delete the dev-instance user traffic later.
+13. 🟡 Vercel PADDLE price IDs: `plans.ts` warns if missing — confirm live-mode IDs exist before enabling checkout.
+14. 🟡 Extension store build: remove `http://localhost*` host_permissions from the *shipped* zip (dev build can keep it). The `cookies` permission is fine (used only to watch the app's own `__session` cookie) but must be declared in the store privacy form; both trip Chrome Web Store review otherwise.
+
+### Smaller product notes (post-blocker polish)
+
+- The dashboard-analytics (`/dashboard`) vs call dashboard (`/app`) overlap may confuse; WIP renames the heading "Analytics & Intelligence" — good, keep watching.
+- `getPlan`/`plans.ts` are solid; free-tier upload limit now 30MB (route) vs marketing copy in places saying 500MB — sync the marketing copy before paid campaigns.
+- `callDurationLimit` (30/90/240min) isn't surfaced in the upload error UX — surface it proactively during upload pick.
+
+---
+
+## 4. UI/Design & accessibility
+
+- Lighthouse (dev instance): **a11y 0.96, best-practices 1.0, SEO 1.0.** Highest-risk contrast details were already fixed in WIP (`zinc-500 → 400` on dark, aria-labels on stat cards, skip-link + focus styles).
+- The dark shell unification removes the "white flashbang" on `/integrations` (previously `bg-white` inside a dark app) — a jarring detail fixed by the WIP.
+- Loading state UX: the root fallback is a bare full-screen `Loading…`. Once the "freeze" scare is dismissed, consider swapping it for a branded skeleton (logo pulse) — cosmetic, not a bug.
+- Onboarding copy says "Whisper + GPT-4o"; actual stack is Groq/Deepgram→`gpt-4o-mini`. Marketing should say "Whisper-class transcription + AI analysis," or fix the copy — model names age badly.
+
+## 5. Chrome extension — security & ship-readiness review
+
+- **Architecture: sound.** MV3, no remote code, no eval, message-passing between `background.js` (service worker) ↔ `offscreen.js` (tabCapture audio) ↔ `sidepanel.js` ↔ `content.js` (bridge on app origins only).
+- Track record is good: `bridge.js` syncs a Clerk-minted exchange key (`cn_…`), rotates via `POST /api/v1/keys/exchange` per session, and the API falls back gracefully (extension plan-gating tests exist).
+- Ship notes: (a) trim `http://localhost*` `host_permissions` from the store build (keep in a dev build) — it invites store-review friction with zero user value; (b) the `cookies` permission is used narrowly and correctly (`cookies.onChanged` watching only the app's own `__session` cookie to re-sync auth) — keep it, but document it in the store privacy declaration; (c) `localStorage["gauge_extension_auth"]` keeps a raw key copy — prefer session-only `chrome.storage` with sync rotation (current per-load re-exchange mitigates).
+- The v1.0.0 zip is already packaged (`public/gauge-extension*.zip`) with a `build:extension` script + `LOCAL_TESTING.md` for dev — store-ready modulo the two permissions above.
+
+## 6. Verification summary (final state)
+
+- Full `npx vitest run` (final): **185 files / 1590 tests → 1 failure only: `proof-openai`** — the honest live-key gate reporting `ok:false` (dead keys). Everything else green.
+- `npx tsc --noEmit`: 0 errors (re-run after all audit edits).
+- Note on the admin-gating design: the sidebar's admin probe is inert under Vitest by default (`process.env.VITEST` short-circuit) because shell-level pages in this repo stub global `fetch` with strict FIFO response queues; the probe would otherwise consume their queued response cross-component. `app-sidebar.test.tsx` clears the flag to exercise the probe explicitly.
+
+## 7. Files changed in this audit
+
+| File | Change |
+|---|---|
+| `src/middleware.ts` | CSP: `cdn.paddle.com` (script-src), `clerk-telemetry.com` + `*.blob.vercel-storage.com` + `*.vercel-storage.com` (connect-src), `*.paddle.com` (frame-src) |
+| `src/lib/admin-allowlist.ts` | NEW — shared `isAdminEmail()` |
+| `src/app/api/admin/session/route.ts` | NEW — GET admin verdict for sidebar gating |
+| `src/app/api/admin/users/route.ts` | Uses shared allowlist (behavior unchanged) |
+| `src/components/app-sidebar.tsx` | Admin link gated on `/api/admin/session`; probe inert under Vitest (documented) |
+| `src/components/app-sidebar.test.tsx` | Tests updated: hidden for non-admins; visible when session reports admin (opt-in probe suite) |
+
+Everything else examined was part of the pre-existing WIP plan (left untouched).
+
+## 8. Go-to-market — sequencing for momentum (built on the earlier GTM plan)
+
+**This week (unblockers — do nothing else first):**
+1. Rotate AI keys in Vercel → prove a real call produces a summary.
+2. Clerk production instance + matching keys.
+3. Verify the uncommitted WIP locally (dev server), commit ("market readiness" changes), deploy to Vercel, then verify on prod: onboarding upload→summary, `/demo`, Google Meet trace, billing redirect.
+4. Remove `afterSignUpUrl` Clerk deprecation warnings during the rotation pass.
+
+**Once unblocked (the three channels, per the GTM plan):**
+- **LinkedIn founder-led:** 3 posts/week — the *analysis-as-outreach* angle (post a anonymized "sales call → competitor radar" screenshot; SDRs quote-share these). DM every commenter with the /demo link.
+- **Reddit r/sales / r/salesforce:** share the *actual persona pain* (competitor mentions slipping through calls) — link-adjacent, not link-first; comment-first for 2 weeks before any pitch.
+- **Analysis-as-outreach:** run GAP today on 30 prospect calls; each summary becomes a tailored email with a one-clip answer.
+
+**Wedge assets to ship (small, this month):**
+- `/demo` zero-signup with a pre-made sample call result (funnel promise "summary in 2 minutes" becomes true *before* signup).
+- Competitor-Slack-alert clip (15s screen recording) — the single most shareable artifact of this product.
+- Changelog page + PostHog events (signup, first upload, first summary, Slack connect, competitor-alert, share-link, extension-install, paddle-checkout…) per the earlier instrumentation plan.
+
+**Pricing stance:** keep $9/$29 (already validated), but the dead-key outage shows the real margin question: bound AI cost per call (`gpt-4o-mini` is ~$0.001/call — fine) and enforce BYOK for power users (feature already exists).
+
+---
+
+## 9. Bottom line
+
+- **Product:** solid engineering, honest security posture, great test culture. The funnel now actually works (WIP + this audit's fixes).
+- **Ship trigger:** rotate the AI provider keys (today), Clerk production instance (today), verify + deploy the WIP (this week). Until that — through no fault of the codebase — every signup is receiving zero AI value, and no marketing spend should happen first.
+- The "fried Loading" scare, the "dead dashboard button," and the "no call row" case were all test-environment artifacts or fixed-by-WIP issues — worth keeping the evidence trail above so they don't resurface as ghosts.
+
+---
+
+## 10. Follow-up sweep — 2026-11-08
+
+Everything re-verified end-to-end on prod (`usegauge.vercel.app`) plus the local WIP tree. New evidence below; nothing new is broken in the product itself.
+
+### 10.1 Public surface on prod — all green (Nov 8)
+
+- 12/12 public pages `http=200, mains=1, strandedTemplates=0` with correct h1s (`/`, `/pricing`, `/features`, `/demo`, `/extension`, `/api-docs`, `/blog`, `/security`, `/privacy`, `/status`); `/integrations` + `/extension/connect` are `307 → sign-in` by design.
+- `/api/health`: `{"ok":true, "db":{"ok":true,"latencyMs":17}, "version":"3c01ac2"}` — note `3c01ac2` proves prod still runs the 11-04 commit (deploy blocker, see 10.4).
+- `/api/billing/price-ids`: returns mapped Paddle price IDs for pro/business. Unauth `GET /api/calls` → `401` (correct).
+- **Dead-link scan:** 27 unique internal links extracted from 10 key pages — every one resolves (`200` public, `401` authed API `/api/v1/keys`, `307` authed pages). Zero dead links.
+- `/gauge-extension-1.0.0.zip` (the real install funnel): prod serves `HTTP/2 200, application/zip, content-length 120461` (old-commit build, matches prod's code; correct until deploy).
+
+### 10.2 Auth-gating on prod (Nov 8)
+
+- All 8 protected pages (`/app`, `/app/calls`, `/app/record`, `/app/intelligence`, `/team`, `/dashboard`, `/settings`, `/billing`) correctly `307 → sign-in` when unauthenticated — gating is intact. Full signed-in sweep of these pages was already completed Nov 6 (clean); today's re-auth was blocked by a third-party outage, see 10.3.
+
+### 10.3 NEW: re-auth blocked by a mail.tm outage (environment, not product)
+
+- The QA session expired (2 days old). Factor-two email codes route to `gaugeqa11@fldubai.com`, a mail.tm mailbox.
+- mail.tm `POST /tokens` returns `404 Not Found` for **every** account (10+ spaced retries including a freshly created account that returned `201` on `POST /accounts`). Isolated as an upstream service outage; Clerk's `GET/POST /v1/testing/emails` returns `resource_not_found` (instance doesn't use mocked delivery), and the Clerk factor-two screen offers only Resend/Continue — no alternate factor.
+- Consequence: **today's full signed-in prod sweep could not be re-run.** It does not indicate a product defect (nov 6 sweep was clean; all unit-level coverage of the authed layer passes 42/42 locally today). Free action item: re-run the authed sweep once mail.tm recovers, or sign in manually with the QA creds.
+
+### 10.4 CSP fix proven live (A/B, Nov 8)
+
+- Prod `/`: **2 CSP violations** — `Connecting to 'https://clerk-telemetry.com/v1/event' violates … connect-src …` (+ the follow-up `"Fetch API cannot load …"`). Confirms the prod CSP is the un-deployed old middleware.
+- Same page on the local WIP tree (fixed `src/middleware.ts`): **0 CSP errors.** `/pricing`, `/demo`, `/sign-in` clean on both.
+- Remaining deploy checklist items unchanged: AI keys (dead, 401 across OpenAI/Groq/Anthropic via `scripts/prove-openai.mjs` → `ok:false`), Clerk prod instance (still `pk_test_`), deploy of the 48-file WIP.
+
+### 10.5 Extension funnel integrity (Nov 8)
+
+- `manifest.json` valid JSON; 8/8 JS files pass `node --check`; no `eval`/`new Function`/remote-code; only endpoints referenced: `usegauge.vercel.app` + `localhost`/`127.0.0.1`; `npm run build:extension` succeeds; 32/32 extension tests pass (bridge + package suites re-run today).
+- Repo's `public/gauge-extension-1.0.0.zip` matches the current WIP JS sources byte-for-byte across all 8 JS files and the manifest; only regenerated icon PNGs differ (rebuilt today by the icon generator, same design). On deploy, prod's zip becomes this current one.
+
+### 10.6 Test state (stamped today)
+
+- `npx tsc --noEmit` → 0 errors.
+- Targeted suites: `extension-bridge` + `extension-package` + `app-sidebar` → 3 files, **42/42 passed**.
+- Full vitest (last full run Nov 6→8): 185 files, **1589/1590** — the single "failure" is `proof-openai` (the intentional live-key gate reporting dead keys; resolves when keys are rotated, must not be silenced).
+
+---
+
+## 11. Sweep 2026-11-10 — 2 bugs found & fixed, 1 reconfirmed
+
+### 11.1 BUG (SEO, fixed in tree): sitemap listed 3 phantom routes
+
+- `src/app/sitemap.ts` advertised `/integrations-marketing`, `/vendors`, `/dpa` — all three `404` on prod (probed live). No `src/app/*/{vendors,dpa,integrations-marketing}` page dirs exist in the tree, and no commit ever added them: phantom entries → dead canonical URLs shipped to crawlers.
+- **Fix:** removed all three; `STATIC_ROUTE_COUNT` 24→21 in `src/test/sitemap.test.ts`; added a regression test `never lists routes without a real page (phantom-route guard)` asserting the three must never reappear.
+- Verified: `npx vitest run src/test/sitemap.test.ts` → **5/5 passed**; `npx tsc --noEmit` → 0 errors.
+- Every other sitemap route (21/21 static paths) was probed on the live host: all `200`.
+
+### 11.2 BUG (domain/SEO, USER-only): sitemap's canonical host doesn't serve
+
+- `sitemap.xml` markets `https://usegauge.com/*` for all 20+ URLs (intended brand canonical — the repo consistently points OG/canonicals/email links at usegauge.com).
+- Live proof the host is broken: `usegauge.com` resolves to `212.237.249.17` — **not** Vercel (`216.198.79.131` / `64.29.17.131`); TLS cert **fails validation** for usegauge.com (`curl` exit 60; `openssl s_client` handshake can't confirm), so the advertised canonical site is unreachable to search engines.
+- **Fix (user action):** connect `usegauge.com` (+ `www`) to the Vercel project (Dashboard → Project → Domains; point DNS to `76.76.21.21`/Vercel nameservers) — the moment it serves, all canonical URLs in the sitemap become live, no code change wanted. The repo-side code intentionally keeps `usegauge.com` as the brand host.
+
+### 11.3 Reconfirmed unchanged (Nov 10)
+
+- mail.tm `POST /tokens` still down (404 across accounts) → signed-in-prod re-sweep still waits on that upstream outage or a manual sign-in.
+- Prod still `3c01ac2` (not deployed); AI keys still the live-key gate.
+
+### 11.4 Extra coverage (Nov 10)
+
+- Unauth guards: `POST /api/analyze` (JSON + multipart) and `POST /api/upload-url` → all `401` on prod.
+- `robots.txt` sane; link graph now fully closed: links from `/changelog`, `/roadmap`, `/no-bot` probed too — zero dead links remains the result.
+
+### 11.5 GATE 4 refreshed legitimately + final suite state (Nov 10)
+
+- `proof-loadtest` freshness had scrolled past 7 days (appeared as a new failure on the Nov 10 full run). Refreshed by the procedure documented in the test itself: live k6 at 5 RPS × 60s against prod's public pages (`BASE_URL=https://usegauge.vercel.app k6 run scripts/load-test.js` + `convert-loadtest-proof.py`).
+- **Live numbers (2026-11-10): home p95 227ms / demo p95 166ms / api-calls p95 133ms, 295 iterations completed, 0 interrupted, 5.00 iters/s** — far inside the 750ms/700ms targets. Gate now green: `npx vitest run src/test/proof-loadtest.test.ts` → 6/6.
+- Final full suite after the fix + refresh: **186 files — 185 passed, 1 failed | 1591 tests — 1590 passed, 1 failed**. The single failure is `proof-openai` (the intentional live-key gate: dead AI keys, user-blocked). Nothing in the product is failing.
+- Fixed-sitemap E2E: local dev `GET /sitemap.xml` → HTTP 200, **21 static URLs, 0 phantom URLs** (grep for the three phantom paths = 0).
+
+---
+
+## 12. State-of-the-art snapshot — 2026-12-09
+
+Re-verified today (prod probe + repo + targeted tests). Nothing has shipped since `3c01ac2` (2026-11-04).
+
+- **Prod:** `/api/health` → `{"ok":true,"version":"3c01ac2","db":{"ok":true,"latencyMs":52}}`. Public routes `/ /pricing /features /demo /extension /blog /changelog /roadmap /api-docs /status /security /privacy` all `200`. Prod `sitemap.xml` still lists 24 URLs incl. the 3 phantom routes (fix is in the uncommitted tree only).
+- **Domain:** `usegauge.com` currently does not resolve at all (`dig` empty, `curl` "Could not resolve host") while `README.md:7` itself notes "custom domain — not yet attached" and the sitemap/canonicals point at it. Attaching it in Vercel remains a user action; decide canonical origin (`.com` vs `.vercel.app`) before touching Clerk/Paddle/extension origins.
+- **AI keys (fresh proof 2026-12-09T05:04Z):** `node scripts/prove-openai.mjs` with `.env.local` keys → OpenAI `401`, Groq `401`, Anthropic `401`; `ok:false`. `proof-openai` gate still (correctly) red. Local Clerk keys still `pk_test_…`/`sk_test_…`.
+- **mail.tm:** `POST /tokens` still `404` (Dec 9 retry) → signed-in-prod re-sweep still pending/manual.
+- **Repo:** `main` @ `3c01ac2`; working tree = 40 tracked files modified (+1309/−661) + 12 untracked entries (market-readiness WIP + audit fixes + new tests/docs). No new migrations in the WIP diff → deploy stays a code-only change with instant Vercel rollback.
+- **Tests today:** `npx tsc --noEmit` → exit 0. Targeted suites (sitemap, extension bridge+package, sidebar, shell, onboarding, dashboard, integrations) → **8 files, 71/71 passed**. Proof gates: `proof-openai` FAIL (dead keys), `proof-loadtest` FAIL freshness only (captured 2026-11-10, 7-day window) — refresh by the documented k6 procedure before committing. Last full-suite stamp (2026-11-10): 1590/1591, sole failure `proof-openai`.
+- **Extension:** manifest valid JSON; all `extension/*.js` pass `node --check`. Store submission is NOT ready as-is: manifest requests `cookies` + `notifications` + localhost host-permissions that `extension/STORE_LISTING.md` claims are removed — align a production manifest variant and the listing before submitting.
+- **Docs drift to fix before launch marketing:** `src/app/roadmap/page.tsx` still lists shipped items (RAG chat, share links, manager scorecard) as "next" and Paddle checkout as not started; `CHANGELOG.md` ends at June 2026; `README.md` cites 541 tests vs ~1,591 now. Canonical order: live code/prod → this audit (§10–12) → `docs/roadmap/DEVELOPMENT_FRONTIER.md` Recently Shipped → Nov-5 plan for WIP scope. Older docs (`SHIP.md` Stripe-era, June `DEPLOYMENT_CHECKLIST.md`, older audits) are historical.

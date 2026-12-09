@@ -18,6 +18,7 @@
           apiKey: detail.apiKey,
           plan: detail.plan,
           user: detail.user,
+          appOrigin: window.location.origin,
         });
       }
     } catch (e) {
@@ -48,6 +49,7 @@
           apiKey: parsed.apiKey,
           plan: parsed.plan,
           user: parsed.user,
+          appOrigin: window.location.origin,
         });
       }
     }
@@ -67,6 +69,7 @@
             type: "AUTH_SYNC",
             plan: data.plan || "free",
             user: data.user,
+            appOrigin: window.location.origin,
           });
 
           // Also request key mint so offscreen/background has credentials
@@ -81,6 +84,7 @@
                   apiKey: keyData.raw,
                   plan: keyData.plan || data.plan || "free",
                   user: keyData.user || data.user,
+                  appOrigin: window.location.origin,
                 });
               }
             })
