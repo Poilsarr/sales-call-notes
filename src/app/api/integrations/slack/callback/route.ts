@@ -12,6 +12,7 @@ import {
   isDevSandboxEnabled,
 } from "@/lib/integrations/dev-sandbox";
 import { logAuditAction } from "@/lib/audit-logger";
+import { captureServerEvent } from "@/lib/posthog-server";
 import { encryptConfig } from "@/lib/integrations/config-crypto";
 
 function getSlackRedirectUri(reqOrigin?: string | null) {
@@ -158,6 +159,11 @@ export async function GET(req: NextRequest) {
 
     await logAuditAction(user.id, "CONNECT_SLACK", teamId, "Integration", {
       slackTeamId: config.teamId,
+    });
+
+    await captureServerEvent("slack_connected", userId, {
+      slack_team_id: config.teamId,
+      is_reconnect: Boolean(existing),
     });
 
     return NextResponse.redirect(new URL("/integrations?slack=connected", appUrl));

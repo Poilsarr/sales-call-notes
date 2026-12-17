@@ -64,7 +64,7 @@ vi.mock("@/lib/sentry", () => ({
 
 vi.mock("@/lib/prisma", () => ({
   default: {
-    call: { create: mockPrismaCallCreate },
+    call: { create: mockPrismaCallCreate, count: vi.fn().mockResolvedValue(1) },
     callInsight: { upsert: mockPrismaCallInsightUpsert },
     knowledgeEntity: { upsert: mockPrismaKnowledgeEntityUpsert, findUnique: vi.fn() },
     knowledgeRelation: { create: vi.fn() },
@@ -167,6 +167,9 @@ vi.mock("@/lib/integrations/token-refresh", () => ({
   refreshIntegrationToken: vi.fn(),
 }));
 vi.mock("@/lib/analytics", () => ({ trackEvent: mockTrack }));
+vi.mock("@/lib/posthog-server", () => ({
+  captureServerEvent: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("@/lib/audio-types", () => ({
   detectAudioType: vi.fn().mockReturnValue({ mimeType: "audio/wav", extension: "wav" }),
 }));
@@ -265,7 +268,7 @@ describe("POST /api/analyze — BYOK branches", () => {
     mockAnalyzeCall.mockResolvedValue({ speakerMetrics: {}, interruptions: [], questionsAsked: [] });
     mockIndexCall.mockResolvedValue(undefined);
     mockEnforceRetention.mockResolvedValue(0);
-    mockPrismaCallCreate.mockResolvedValue({ id: "call-1" });
+    mockPrismaCallCreate.mockResolvedValue({ id: "call-1", createdAt: new Date() });
     mockPrismaCallInsightUpsert.mockResolvedValue({});
     mockPrismaKnowledgeEntityUpsert.mockResolvedValue({ id: "ent-1" });
     mockDiarize.mockRejectedValue(new Error("deepgram unavailable"));

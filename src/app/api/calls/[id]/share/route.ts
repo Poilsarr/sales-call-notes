@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { prisma } from '@/lib/prisma';
 import { canManageCall } from '@/lib/call-access';
+import { captureServerEvent } from '@/lib/posthog-server';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -25,6 +26,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       data: { isPublic: !call.isPublic },
       select: { isPublic: true },
     });
+
+    // Funnel: only count the ON transition (toggling off is unshare, not share).
+    if (updated.isPublic) {
+      await captureServerEvent('call_shared', userId, { call_id: id });
+    }
 
     const shareUrl = updated.isPublic ? `${process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin}/share/${id}` : null;
 

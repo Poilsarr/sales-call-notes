@@ -6,6 +6,36 @@ to merge points on `main`.
 
 ## [Unreleased]
 
+### Added
+- **Market-readiness deploy (2026-12-09).** Onboarding step-1 fakeout killed — real file upload → `/api/analyze` with live progress and direct route to the new call. Unified `AppShell`/`AppSidebar` (mobile drawer) across gated routes; Admin link gated via `/api/admin/session` allowlist. Middleware CSP gains `cdn.paddle.com` (script-src), `*.paddle.com` (frame-src), `clerk-telemetry.com` + Vercel Blob hosts (connect-src). Sitemap phantom routes removed (21 URLs, regression guard). k6/bundle proofs refreshed; `refresh-bundle-proof.sh` truncation bug fixed. Gates: tsc 0 errors, `next build` exit 0, vitest 1590/1591 (sole failure: dead provider keys — rotation pending). (324dc72, e376664)
+- **Next.js 15.5.23 + React 19 migration** — App Router async APIs, Suspense, flat ESLint config, Node 22 pins. (NEXT15 arc, `766be05`)
+- **Transcription hardening** — Groq-first `whisper-large-v3` for short calls, long-audio chunking (ffmpeg-static, 20MB chunks, 10s overlap), 32kbps Opus recording, Deepgram diarization cutover, authenticated audio proxy. (`c8606cf`, `107f1cc`, `195c895`)
+- **Chrome extension overhaul** — MV3 rewrite with side panel, background recording, ambient meeting HUD, live speech-recognition captions, Bearer-key upload/analyze, `/extension/connect` auth bridge, store packaging + listing. (`8f13a62`, `4bd843e`, `e4bb54c`, `1724176`)
+- **Intelligence V2** — rival watchlist, living visuals (radar/heatmap/river/treemap), deterministic MEDDPICC/BANT deal-risk engine, competitor-mention extraction. (`0c92875`, `00071c9`)
+- **BYOK support** — users supply own OpenAI/Groq keys (Pro+), resolver + settings UI + test coverage. (`4ae9e25`)
+- **Call renaming** — nullable `title` column, PATCH write path, rename UI on list + detail, title-aware search/CSV/RAG. (`368d297`, `cdb705e`, `7636a72`)
+- **Semantic recall search** — dashboard search over call embeddings with honest fallbacks. (`3768731`)
+- **Recall paste-link meeting bot** — paste a Zoom/Meet/Teams link, bot joins and records; per-meeting Slack digest. (`fd59930`)
+- **Admin surface** — allowlisted `/admin` page + `GET /api/admin/users`, Clerk webhook sync, public `GET /api/billing/price-ids`. (#177, `0730e49`)
+- **Lead capture + attribution** — `POST /api/leads`, exit-intent email modal, PostHog identify/pageview enrichment, footer form, 9 EmailLead UTM fields. (#164–165, #176)
+- **Support chatbot + PostHog analytics** — floating widget in root layout, `lib/support-bot.ts` FAQ matcher, native `<dialog>` panel. (#156–157)
+- **HMAC-signed webhook outbox** — retry + dispatch worker, DB migration for outbox tables. (`3c5562e`, `162656e`)
+- **`/vs/gong` comparison page** and single-source `generateMetadata` for all `/vs/*` pages. (`a11d07a`, `3befcdc`)
+- **Homepage visual batches A–E** — obsidian proof/workflow/telemetry bands, persona showcase, product-duo section, `/pricing` + `/extension` cinematic rebuilds (install conveyor, demo filmstrip, light duo band). (`673e78a`–`b8f61b6`)
+
+### Fixed
+- **Security audit 26→0** — dependency overrides (postcss, sharp, vite/esbuild, clerk), debug-oracle routes 404 in production, `.env` permissions. (`23736ee`, `f9a925f`–`0bfe585`)
+- **Cross-tenant / IDOR vectors** closed in swarm audit; detail-route `audioUrl` leak fixed, blob trust fail-closed, private blobs. (`ba8b8b5`, `81765d1`, `90d1386`)
+- **AI chat entitlement** — Pro-gated `ai_chat`, case-insensitive `getPlan` (DB stores UPPERCASE tiers). (`c0220b8`, `87de6ec`)
+- **Auth redirect intent** — signed-in bounce to `/sign-in` preserves `redirect_url`; team 401s only bounce on confirmed sign-out. (#163, `bdaef31`)
+- **Calendar NO_TEAM** — teamless users get 200 + onboarding state instead of 400. (#162, `863f2b8`)
+- **Salesforce PKCE guard** — client-ID-only configuration check (no secret required). (#161, `b8cdd11`)
+- **CRM connect dead-end removed** — direct OAuth Connect on `/integrations`, no settings redirect loop. (#160, `d1c99cc`)
+- **Extension 429 cascade** — auth-ping write-loop fix, request coalescing, `Retry-After` backoff, local calls cache; assorted auth-clobbering/caption-extraction fixes. (`e6db908`, `948ef6c`, `9c41b71`)
+- **Persona autoplay touch freeze** — pause-on-hover removed (synthetic `mouseenter` on touch Safari froze the cycle). (`18c856a`)
+- **Paddle webhook spam** — 404→200 dead-letter, `event_id` dedup, non-destructive FREE fallback. (`ee4b211`)
+- **GATE 0 proof freshness** — k6/OpenAI proof refreshes and CI gate-alignment fixes. (`9121ef1`, `33b8e0a`, `e376664`)
+
 ### Security
 - **GDPR export download token bypass (CVE-class).** The validator
   accepted any 4-segment token of the form `exp_<ms>_<hash>_<userId>`

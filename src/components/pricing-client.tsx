@@ -242,7 +242,13 @@ export default function PricingClient({
             : {}),
         });
         if (!paddle) throw new Error("Paddle failed to initialize");
-        
+
+        trackEvent("checkout_started", {
+          tier: tier.name.toLowerCase(),
+          cycle,
+          price_id: priceIdForCycle(tier),
+        });
+
         const redirectToWelcome = () => {
           window.location.href = "/welcome";
         };

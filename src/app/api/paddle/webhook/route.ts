@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { getPaddleClient } from "@/lib/paddle";
 import { getSecret } from "@/lib/secrets";
 import { logAuditAction } from "@/lib/audit-logger";
+import { captureServerEvent } from "@/lib/posthog-server";
 
 export async function POST(req: NextRequest) {
   try {
@@ -156,6 +157,13 @@ export async function POST(req: NextRequest) {
           plan,
           status: dbStatus,
           customerId,
+        });
+
+        await captureServerEvent("checkout_completed", targetUser.clerkId, {
+          plan,
+          paddle_event: eventType,
+          subscription_id: subscriptionId,
+          status: dbStatus,
         });
 
         break;

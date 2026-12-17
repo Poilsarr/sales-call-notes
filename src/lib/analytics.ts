@@ -66,7 +66,12 @@ export type MarketingEvent =
   | "film_play"
   | "film_close"
   | "film_end"
-  | "section_view";
+  | "section_view"
+  // Activation funnel (client-emitted; server moments are captured via
+  // captureServerEvent in src/lib/posthog-server.ts)
+  | "onboarding_file_selected"
+  | "upload_started"
+  | "checkout_started";
 
 export type HeroViewProperties = {
   variant: string;

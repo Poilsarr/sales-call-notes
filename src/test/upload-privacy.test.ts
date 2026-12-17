@@ -68,6 +68,15 @@ vi.mock("@clerk/nextjs/server", () => ({
   auth: mockAuth,
 }));
 
+// Server-side analytics (activation funnel): captureServerEvent is
+// fire-and-forget and no-ops without a PostHog key, but importing the real
+// module pulls process.env at module scope — mock it to a recording no-op
+// so route tests stay hermetic (same pattern as the sentry mock above).
+const mockCaptureServerEvent = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock("@/lib/posthog-server", () => ({
+  captureServerEvent: mockCaptureServerEvent,
+}));
+
 vi.mock("@/lib/get-user", () => ({
   getUserByClerkId: mockGetUserByClerkId,
 }));
@@ -286,7 +295,8 @@ describe("POST /api/analyze — legacy multipart upload privacy (W-A)", () => {
     mockAnalyzeCall.mockResolvedValue({ speakerMetrics: {}, interruptions: [], questionsAsked: [] });
     mockIndexCall.mockResolvedValue(undefined);
     mockEnforceRetention.mockResolvedValue(0);
-    mockPrismaCallCreate.mockResolvedValue({ id: "call-1" });
+    mockPrismaCallCreate.mockResolvedValue({ id: "call-1", createdAt: new Date() });
+    mockPrismaCallCount.mockResolvedValue(1);
     mockPrismaCallInsightUpsert.mockResolvedValue({});
     mockPrismaKnowledgeEntityUpsert.mockResolvedValue({ id: "ent-1" });
     mockDiarize.mockRejectedValue(new Error("deepgram unavailable"));
@@ -486,7 +496,8 @@ describe("POST /api/analyze — JSON blobUrl branch privacy (presigned orphan + 
     mockAnalyzeCall.mockResolvedValue({ speakerMetrics: {}, interruptions: [], questionsAsked: [] });
     mockIndexCall.mockResolvedValue(undefined);
     mockEnforceRetention.mockResolvedValue(0);
-    mockPrismaCallCreate.mockResolvedValue({ id: "call-1" });
+    mockPrismaCallCreate.mockResolvedValue({ id: "call-1", createdAt: new Date() });
+    mockPrismaCallCount.mockResolvedValue(1);
     mockPrismaCallInsightUpsert.mockResolvedValue({});
     mockPrismaKnowledgeEntityUpsert.mockResolvedValue({ id: "ent-1" });
     mockDiarize.mockRejectedValue(new Error("deepgram unavailable"));

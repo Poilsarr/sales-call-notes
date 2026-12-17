@@ -141,4 +141,39 @@ describe("extension package manifest", () => {
       expect(existsSync(path.join(EXT_DIR, "offscreen.js"))).toBe(true);
     }
   });
+
+  // Store variant: the Chrome Web Store submission must never carry the
+  // dev-only permissions/hosts (see extension/STORE_BUILD.md). The packager
+  // derives it via buildStoreManifest(); these assertions re-implement the
+  // same transform so packager + tests agree. If the dev manifest stops
+  // requesting cookies/notifications/localhost entirely, the "strips"
+  // assertions below should be updated, not deleted silently.
+  it("store variant strips dev-only permissions, localhost hosts and popup", async () => {
+    const { buildStoreManifest } = await import(
+      path.join(process.cwd(), "scripts/package-extension.mjs")
+    );
+    const dev = loadManifest();
+    const store = buildStoreManifest(dev);
+
+    const storePerms = new Set(["storage", "tabCapture", "offscreen", "sidePanel", "alarms"]);
+    for (const p of store.permissions as string[]) {
+      expect(storePerms.has(p), `store perm not allowed: ${p}`).toBe(true);
+    }
+    expect(store.permissions).not.toContain("cookies");
+    expect(store.permissions).not.toContain("notifications");
+
+    for (const h of store.host_permissions as string[]) {
+      expect(h.startsWith("http://localhost/") || h.startsWith("http://127.0.0.1/")).toBe(false);
+      expect(ALLOWED_HOST_PERMISSIONS.has(h), `store host not allowlisted: ${h}`).toBe(true);
+    }
+    for (const cs of store.content_scripts as Array<{ matches?: string[] }>) {
+      for (const h of cs.matches ?? []) {
+        expect(h.startsWith("http://localhost") || h.startsWith("http://127.0.0.1")).toBe(false);
+      }
+    }
+    expect((store.action as Record<string, unknown> | undefined)?.default_popup).toBeUndefined();
+    // Sanity: meeting providers + side panel survive the transform.
+    expect(store.host_permissions).toContain("https://meet.google.com/*");
+    expect(store.side_panel?.default_path).toBe(dev.side_panel?.default_path);
+  });
 });

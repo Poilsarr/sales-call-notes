@@ -16,36 +16,35 @@ interface RoadmapItem {
 
 const shipped: RoadmapItem[] = [
   { title: "Landing page rewrite", status: "shipped", detail: "$9/mo flat pricing, no fake social proof, product preview card", date: "PR #42" },
-  { title: "/demo money page", status: "shipped", detail: "5 sample calls with real AI summaries", date: "PR #43" },
+  { title: "/demo money page", status: "shipped", detail: "5 sample calls with curated sample summaries (demo fiction, clearly labeled)", date: "PR #43" },
   { title: "GDPR export + delete", status: "shipped", detail: "HMAC-signed download tokens, settings UI, 30-day deletion", date: "PR #44" },
   { title: "V1 public API + scoped keys", status: "shipped", detail: "Rate limiting (60/600 req/min), per-key usage tracking", date: "PR #52" },
   { title: "API docs page", status: "shipped", detail: "Dedicated /api-docs/v1 with examples", date: "PR #61" },
-  { title: "SEO + JSON-LD + sitemap", status: "shipped", detail: "14 public routes, robots.txt, structured data", date: "PR #53" },
-  { title: "ROI calculator on homepage", status: "shipped", detail: "Inline calculator showing savings vs per-seat pricing", date: "PR #59" },
+  { title: "SEO + JSON-LD + sitemap", status: "shipped", detail: "21+ public routes, robots.txt, structured data", date: "PR #53" },
+  { title: "Public /changelog page", status: "shipped", detail: "Renders CHANGELOG.md as styled HTML", date: "2026-06" },
+  { title: "Public /roadmap page", status: "shipped", detail: "You're looking at it", date: "2026-06" },
+  { title: "Bot-free marketing page", status: "shipped", detail: "/no-bot — Otter lawsuit wedge, consent-first design", date: "2026-06" },
   { title: "Pricing toggle + FAQ", status: "shipped", detail: "Monthly/annual with 17% discount, 6-question FAQ accordion", date: "PR #77" },
-  { title: "Competitor comparison pages", status: "shipped", detail: "/vs/otter-ai, /vs/fireflies, /vs/fathom, /vs/tldv, /otter-alternative", date: "PRs #105-#115" },
+  { title: "Competitor comparison pages", status: "shipped", detail: "/vs/otter-ai, /vs/fireflies, /vs/fathom, /vs/tldv, /vs/gong, /otter-alternative", date: "PRs #105–#115" },
   { title: "4 vertical prompt templates", status: "shipped", detail: "Sales-BANT, Sales-MEDDIC, Recruiter-fit, Journalist-interview", date: "PR #116" },
   { title: "Cost optimization", status: "shipped", detail: "Whisper-1 → Groq whisper-large-v3 (30x), gpt-4o → gpt-4o-mini (10x), transcript char cap, embedding cap", date: "PRs #124-#127" },
   { title: "Dashboard redesign", status: "shipped", detail: "Actionable stats first, clickable call rows, AI assistant 2-row span", date: "PR #131" },
+  { title: "AI chat with meetings", status: "shipped", detail: "RAG over call embeddings — 'Ask Gauge' across all calls (Pro)", date: "2026-08" },
+  { title: "Public share links (SEO moat)", status: "shipped", detail: "Opt-in public transcript pages, Google-indexed via sitemap", date: "2026-08" },
+  { title: "Manager scorecard view", status: "shipped", detail: "/team/performance — health scores by rep with CSV export", date: "2026-08" },
+  { title: "Real-time live transcription", status: "shipped", detail: "Browser SpeechRecognition live captions + SSE streaming, extension live captions", date: "2026-08" },
   { title: "React Doctor CI + doctor.config", status: "shipped", detail: "Score 37 → 0 errors on main, legitimate side-effects ignored", date: "PRs #128-#129" },
 ];
 
 const inProgress: RoadmapItem[] = [
-  { title: "Public /changelog page", status: "in-progress", detail: "This page — rendering CHANGELOG.md as styled HTML" },
-  { title: "Public /roadmap page", status: "in-progress", detail: "You're looking at it" },
-  { title: "Bot-free marketing page", status: "in-progress", detail: "/no-bot — Otter lawsuit wedge, consent-first design" },
-  { title: "Dashboard UX audit", status: "in-progress", detail: "Static audit of all gated routes, P0/P1/P2 issues" },
+  { title: "Chrome Web Store submission", status: "in-progress", detail: "Extension is downloadable today; store build + listing in preparation" },
+  { title: "Paddle live verification", status: "in-progress", detail: "Checkout code wired; live price IDs + sandbox E2E verification pending" },
 ];
 
 const next: RoadmapItem[] = [
-  { title: "Paddle live checkout", status: "next", detail: "Create real Paddle products, wire price IDs, sandbox E2E" },
   { title: "Zoom App Marketplace", status: "next", detail: "4-week submission process, bot-free recording integration" },
-  { title: "AI chat with meetings", status: "next", detail: "RAG on existing embeddings — 'Ask Gauge' across all calls" },
-  { title: "Public share links (SEO moat)", status: "next", detail: "Opt-in public transcript pages, Google-indexed" },
-  { title: "Manager scorecard view", status: "next", detail: "/team page shows scores by rep with comment threads" },
   { title: "Self-host Whisper at scale", status: "next", detail: "faster-whisper on Hetzner at 3k+ users, 80% cost saving" },
-  { title: "Real-time live transcription", status: "next", detail: "Streaming Whisper with partial hypotheses, <2s lag" },
-  { title: "Mobile app (native)", status: "next", detail: "iOS/Android — PWA-only for v1, native = v2" },
+  { title: "Mobile app (native)", status: "next", detail: "iOS/Android — PWA shipped for v1, native = v2" },
 ];
 
 function RoadmapSection({

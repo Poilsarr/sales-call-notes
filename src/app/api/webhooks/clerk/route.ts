@@ -1,6 +1,7 @@
 import { verifyWebhook } from "@clerk/nextjs/webhooks";
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { captureServerEvent } from "@/lib/posthog-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,10 @@ export async function POST(req: NextRequest) {
         action: evt.type === "user.created" ? "user.signup" : "user.updated",
       },
     }).catch(() => {});
+
+    if (evt.type === "user.created") {
+      await captureServerEvent("signup_completed", id, { plan: "free" });
+    }
   }
 
   if (evt.type === "user.deleted") {

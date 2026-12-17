@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { getUserByClerkId } from "@/lib/get-user";
 import { generateApiKey } from "@/lib/api-key";
 import { logAuditAction } from "@/lib/audit-logger";
+import { captureServerEvent } from "@/lib/posthog-server";
 import { getPlan, hasFeature } from "@/lib/plans";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -84,6 +85,11 @@ export async function POST(req: Request) {
       scope: row.scope,
       via: "extension-exchange",
     });
+
+    // Activation: extension minted its first (or a rotated) key. Never send
+    // the raw key — counts/plan only. The rate-limited fallback above must
+    // NOT fire this (no mint happened there).
+    await captureServerEvent("extension_connected", userId, { plan: planTier });
 
     // raw returned ONCE — never shown again. Includes user plan tier for extension UI gating.
     return NextResponse.json(

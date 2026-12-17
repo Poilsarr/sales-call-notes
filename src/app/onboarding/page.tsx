@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { TranscriptionProgress, type ProcessingStage } from "@/components/transcription-progress";
 import { compressAudio } from "@/lib/audio-compress";
+import { trackEvent } from "@/lib/analytics";
 
 const ToasterHost = dynamic(() => import("@/components/toaster-host"), { ssr: false });
 
@@ -78,6 +79,11 @@ export default function OnboardingPage() {
     setSelectedFile(file);
     setFileName(file.name);
     setProcessingError(null);
+    trackEvent("onboarding_file_selected", {
+      source: "onboarding_step1",
+      file_size_bytes: file.size,
+      mime_type: file.type || "unknown",
+    });
     if (processingStage === "error") {
       setProcessingStage("idle");
     }
@@ -93,6 +99,10 @@ export default function OnboardingPage() {
     }
 
     setProcessingFileSizeMB(fileSizeMB);
+    trackEvent("upload_started", {
+      source: "onboarding_step1",
+      file_size_bytes: selectedFile.size,
+    });
     setProcessingStage("uploading");
     setProcessingError(null);
 

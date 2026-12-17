@@ -115,7 +115,13 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: *.clerk.com *.clerk.accounts.dev https://img.clerk.com *.paddle.com *.hubspot.com *.salesforce.com *.googleusercontent.com",
       "media-src 'self' *.cloudfront.net",
-      "connect-src 'self' *.clerk.com *.clerk.accounts.dev https://*.protect.clerk.com https://clerk-telemetry.com *.openai.com *.groq.com *.paddle.com https://*.blob.vercel-storage.com https://*.vercel-storage.com *.vercel.com vercel.com vitals.vercel-insights.com *.hubapi.com *.hubspot.com *.salesforce.com *.microsoftonline.com *.microsoft.com *.deepgram.com wss://*.deepgram.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://us.i.posthog.com https://us-assets.i.posthog.com",
+      // PostHog ingest (browser). Note: analytics.ts trackEvent() is window-guarded
+  // and cannot be used from route handlers — server emissions go through the
+  // dedicated helper below (captureServerEvent), which uses an explicit
+  // distinct_id (Clerk user id) instead of localStorage. Keep
+  // NEXT_PUBLIC_POSTHOG_HOST in sync with the CSP connect-src allowlist in
+  // src/middleware.ts (custom EU host would need adding there).
+  "connect-src 'self' *.clerk.com *.clerk.accounts.dev https://*.protect.clerk.com https://clerk-telemetry.com *.openai.com *.groq.com *.paddle.com https://*.blob.vercel-storage.com https://*.vercel-storage.com *.vercel.com vercel.com vitals.vercel-insights.com *.hubapi.com *.hubspot.com *.salesforce.com *.microsoftonline.com *.microsoft.com *.deepgram.com wss://*.deepgram.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://us.i.posthog.com https://us-assets.i.posthog.com",
       "frame-ancestors 'none'",
       "frame-src *.clerk.com *.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com https://accounts.google.com https://*.paddle.com",
       "worker-src 'self' blob:",

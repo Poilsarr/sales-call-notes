@@ -48,6 +48,24 @@ const ALLOWED_PERMISSIONS = new Set([
   "notifications",
 ]);
 
+// ---------------------------------------------------------------------------
+// Store-build variant (Chrome Web Store submission)
+// ---------------------------------------------------------------------------
+// The dev manifest requests `cookies` + `notifications` and localhost
+// host-permissions so the side panel can be tested against
+// http://localhost:3000. The Web Store listing (extension/STORE_LISTING.md)
+// justifies ONLY the record-click permissions, so the submitted zip is built
+// from a stripped manifest: no cookies/notifications, no localhost hosts, no
+// popup (the store build opens the side panel directly). See
+// extension/STORE_BUILD.md — keep the three in sync.
+const STORE_ALLOWED_PERMISSIONS = new Set([
+  "storage",
+  "tabCapture",
+  "offscreen",
+  "sidePanel",
+  "alarms",
+]);
+
 // Meeting providers + Gauge app origin. Keep in sync with manifest.json.
 const ALLOWED_HOST_PERMISSIONS = new Set([
   "https://meet.google.com/*",
@@ -61,6 +79,38 @@ const ALLOWED_HOST_PERMISSIONS = new Set([
   "http://localhost:*/*",
   "http://127.0.0.1:*/*",
 ]);
+
+const STORE_ALLOWED_HOST_PERMISSIONS = new Set(
+  [...ALLOWED_HOST_PERMISSIONS].filter((h) => !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(h)),
+);
+
+// Dev-only files kept out of the SUBMITTED zip (the website download zip
+// still includes them for local testers).
+const STORE_EXCLUDE = new Set([
+  "LOCAL_TESTING.md",
+  "STORE_BUILD.md",
+  "STORE_LISTING.md",
+  "generate-icons.sh",
+  "icon.svg",
+]);
+
+/**
+ * Pure transform: dev manifest → store manifest. Exported for tests.
+ * - permissions ∩ STORE_ALLOWED_PERMISSIONS (drops cookies + notifications)
+ * - host_permissions ∩ STORE_ALLOWED_HOST_PERMISSIONS (drops localhost)
+ * - content_scripts matches filtered the same way
+ * - action.default_popup removed (side panel is the entry point)
+ */
+export function buildStoreManifest(devManifest) {
+  const m = JSON.parse(JSON.stringify(devManifest));
+  m.permissions = (m.permissions ?? []).filter((p) => STORE_ALLOWED_PERMISSIONS.has(p));
+  m.host_permissions = (m.host_permissions ?? []).filter((h) => STORE_ALLOWED_HOST_PERMISSIONS.has(h));
+  for (const cs of m.content_scripts ?? []) {
+    cs.matches = (cs.matches ?? []).filter((h) => STORE_ALLOWED_HOST_PERMISSIONS.has(h));
+  }
+  if (m.action) delete m.action.default_popup;
+  return m;
+}
 
 const SEMVER_RE =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -110,17 +160,19 @@ function collectReferencedFiles(manifest) {
 }
 
 /** Recursively list files under dir, excluding packaging noise. */
-function listPackagedFiles(dir, base = dir) {
+function listPackagedFiles(dir, base = dir, exclude = new Set()) {
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const abs = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (entry.name === "node_modules") continue;
-      out.push(...listPackagedFiles(abs, base));
+      out.push(...listPackagedFiles(abs, base, exclude));
     } else if (entry.isFile()) {
       if (entry.name === ".DS_Store") continue;
       if (/\.test\.[^.]+$/.test(entry.name)) continue; // *.test.*
-      out.push(path.relative(base, abs).split(path.sep).join("/"));
+      const rel = path.relative(base, abs).split(path.sep).join("/");
+      if (exclude.has(rel)) continue;
+      out.push(rel);
     }
   }
   return out.sort();
@@ -318,6 +370,41 @@ function main() {
 
   const bytes = statSync(outPath).size;
   const sha = createHash("sha256").update(readFileSync(outPath)).digest("hex").slice(0, 16);
+
+  // --- 8. Store variant zip (Chrome Web Store submission) -------------------
+  // Built from a staging dir with the stripped manifest so the dev zip and
+  // public/ downloads keep working unchanged. See buildStoreManifest().
+  const storeManifest = buildStoreManifest(manifest);
+  const storeDir = path.join(DIST_DIR, ".store-staging");
+  mkdirSync(storeDir, { recursive: true });
+  const excludeFromManifest = (m) => files.filter((f) => !STORE_EXCLUDE.has(f));
+  for (const rel of excludeFromManifest(storeManifest)) {
+    const dest = path.join(storeDir, rel);
+    mkdirSync(path.dirname(dest), { recursive: true });
+    copyFileSync(path.join(EXT_DIR, rel), dest);
+  }
+  writeFileSync(path.join(storeDir, "manifest.json"), JSON.stringify(storeManifest, null, 2) + "\n");
+  const storeOutPath = path.join(DIST_DIR, `gauge-extension-store-${manifest.version}.zip`);
+  let storeZipped = false;
+  try {
+    execFileSync("zip", ["-r", "-X", storeOutPath, ".", "-x", "*.test.*", "node_modules/*", ".DS_Store", "*/.DS_Store"], {
+      cwd: storeDir,
+      stdio: "pipe",
+    });
+    storeZipped = existsSync(storeOutPath);
+  } catch {
+    try {
+      const staged = listPackagedFiles(storeDir, storeDir);
+      writeStoredZip(staged.map((f) => path.join(storeDir, f)), storeDir, storeOutPath);
+      storeZipped = existsSync(storeOutPath);
+    } catch {}
+  }
+  check("store variant zip written", storeZipped);
+  if (storeZipped) {
+    const sBytes = statSync(storeOutPath).size;
+    const sSha = createHash("sha256").update(readFileSync(storeOutPath)).digest("hex").slice(0, 16);
+    console.log(`gauge: store → ${path.relative(ROOT, storeOutPath)} (${sBytes} bytes, sha256:${sSha}…)`);
+  }
 
   // Mirror package to public/ for web app direct download
   const publicDir = path.join(ROOT, "public");

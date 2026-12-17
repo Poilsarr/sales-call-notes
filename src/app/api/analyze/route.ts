@@ -33,6 +33,7 @@ import { logAuditAction } from '@/lib/audit-logger';
 import { refreshIntegrationToken } from '@/lib/integrations/token-refresh';
 import { decryptConfig } from '@/lib/integrations/config-crypto';
 import { isTrustedBlobUrl } from '@/lib/blob-url';
+import { captureServerEvent } from '@/lib/posthog-server';
 import { put as blobPut, del as blobDel } from '@vercel/blob';
 
 export const maxDuration = 300;
@@ -73,6 +74,7 @@ async function deleteUploadedBlob(audioUrl: string | null): Promise<void> {
 }
 
 export async function POST(req: Request) {
+  const startedAt = Date.now();
   // Function-scoped so the outer catch (below) can decide failure-path blob
   // cleanup. uploadedOwnBlob is true only when THIS request wrote the blob
   // (legacy multipart branch) — the JSON branch analyzes a blob the client
@@ -83,6 +85,8 @@ export async function POST(req: Request) {
   let audioUrl: string | null = null;
   let uploadedOwnBlob = false;
   let persistedCallId: string | null = null;
+  let analysisDegraded = false;
+  let analysisFailureCode: string | null = null;
 
   try {
     // Part 3A dual-auth: Bearer API key first, Clerk session fallback.
@@ -448,6 +452,8 @@ export async function POST(req: Request) {
     } catch (e: any) {
       const msg = e?.message || '';
       console.error('Analysis failed:', msg.slice(0, 300));
+      analysisDegraded = true;
+      analysisFailureCode = (msg.slice(0, 80) || 'unknown').replace(/\s+/g, ' ');
       analysisResult = {
         executiveSummary: "Analysis unavailable — the AI provider returned an error. Raw transcript is shown below.",
         callType: 'enrollment',
@@ -556,6 +562,8 @@ export async function POST(req: Request) {
       });
     }
 
+    const priorCallCount = persistedCallId ? 0 : await prisma.call.count({ where: { userId } }).catch(() => -1);
+
     const call = await prisma.call.create({
       data: {
         userId,
@@ -596,6 +604,23 @@ export async function POST(req: Request) {
       }
     });
     persistedCallId = call.id;
+
+    // Activation funnel (server-side; distinct_id = Clerk id stitches with
+    // client identifyPostHogUser). priorCallCount was taken before create:
+    // 0 = this user's first-ever call. Degraded = analysis failed but the
+    // call persisted with a fallback summary.
+    await captureServerEvent("analysis_success", userId, {
+      call_id: call.id,
+      duration_ms: Date.now() - startedAt,
+      audio_duration_s: Math.round(duration),
+      file_size_bytes: fileBuffer.length,
+      model,
+      provider: groqAvailable ? "groq" : "openai",
+      is_first_call: priorCallCount === 0,
+      plan: (user.plan || "FREE").toLowerCase(),
+      degraded: analysisDegraded,
+      ...(analysisFailureCode ? { error_code: analysisFailureCode } : {}),
+    });
 
     // Index for semantic search & extract knowledge entities
     try {
@@ -681,11 +706,16 @@ export async function POST(req: Request) {
     if (competitors.length > 0) {
       const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://usegauge.vercel.app';
       const slack = new SlackService();
-      slack.sendCompetitorAlert(
+      const alertSent = await slack.sendCompetitorAlert(
         competitors.map(c => ({ name: c.competitor, context: c.context, sentiment: c.sentiment })),
         fileName,
         `${appUrl}/app/calls/${call.id}`
-      ).catch(() => {});
+      ).catch(() => false);
+      await captureServerEvent(alertSent ? "competitor_alert_sent" : "competitor_alert_failed", userId, {
+        call_id: call.id,
+        competitor_count: competitors.length,
+        watchlist_hit_count: competitors.filter((c) => c.isWatchlistHit).length,
+      });
     }
 
     if (user.teamId) {
