@@ -69,7 +69,7 @@ describe("AnalysisService — no empty-bearer OpenAI client", () => {
 
     expect(groqClient.chat.completions.create).toHaveBeenCalledTimes(1);
     const args = groqClient.chat.completions.create.mock.calls[0][0];
-    expect(args.model).toBe("llama-3.3-70b-versatile");
+    expect(args.model).toBe("openai/gpt-oss-120b");
     expect(analysis.executiveSummary).toBe("ok");
   });
 
@@ -105,7 +105,7 @@ describe("AnalysisService — no empty-bearer OpenAI client", () => {
 
     expect(groqClient.chat.completions.create).toHaveBeenCalledTimes(1);
     expect(groqClient.chat.completions.create.mock.calls[0][0].model).toBe(
-      "llama-3.3-70b-versatile"
+      "openai/gpt-oss-120b"
     );
     expect(analysis.executiveSummary).toBe("ok");
   });
