@@ -267,3 +267,16 @@ Created `docs/marketing/LAUNCH-PACK.md` while keys rotate "later" (owner decisio
 - Alt-text scene specifics (names/timestamps/quotes) trimmed to verified labels — frames were not watched; re-shoot/re-write after key rotation with real output.
 
 **Hard gate stands:** nothing in the pack publishes until `node scripts/prove-openai.mjs` passes with rotated keys + one real prod summary (§5 checklist). Reddit also requires the 2-week comment-first period first.
+
+---
+
+## 16. Key rotation VERIFIED + Groq model decommission migration — 2026-12-18/19
+
+Owner rotated keys in Vercel + redeployed, then updated local `.env.local`. Verification on Dec 18:
+
+- **Groq key valid.** Account model list (11 models) shows Groq **decommissioned the llama-3.x generation** — both models this codebase used now return 404 ("does not exist or you do not have access"): `llama-3.3-70b-versatile` (analysis fallback, `src/services/ai/analysis.ts:96`) and `llama-3.1-8b-instant` (probe). This is a second, quieter cause of "Analysis unavailable" beyond dead keys: even with valid keys, every Groq fallback call 404'd. `whisper-large-v3` unaffected.
+- **Migration (commit `f7b4c27`, live on prod):** analysis fallback → `openai/gpt-oss-120b`; probes → `openai/gpt-oss-20b` (both from the verified account model list). Probe token budget 20→256 with reasoning-model empty-content handling (gpt-oss burns budget on reasoning, `finish_reason=length`, empty `content`).
+- **Proof green:** `node scripts/prove-openai.mjs` → `ok:true`, provider `groq`, status 200, reply `"pong"`, ~700ms. `proof-openai` gate 3/3 **including freshness** — first fully-green state since the keys died. OpenAI key is VALID but **429 no credits** (owner to top up at platform.openai.com billing; Groq covers analysis meanwhile, whisper-1 path would 429 if ever selected without Groq).
+- **CI catch (commit `eeeff8e`):** Awaken on `f7b4c27` failed on 2 stale assertions pinning `llama-3.3-70b-versatile` in `src/test/services/analysis.test.ts` — updated to `gpt-oss-120b`. CI + Awaken + React Doctor green on `eeeff8e`; prod serving `eeeff8e`.
+- **Still open (owner):** top up OpenAI credits (429); Clerk production instance; attach `usegauge.com`; mail.tm still 404 on Dec 19 retry → signed-in sweep still waits (test user `gaugesweepdec` exists).
+- **Marketing gate now OPEN** per pack §5 step 1 (keys verified) — pack remains DRAFT until the owner says publish; recommended first real-output step: re-record demo assets with a real prod call once the signed-in sweep or manual sign-in is available.
