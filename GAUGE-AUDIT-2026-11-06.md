@@ -251,3 +251,19 @@ User sequence confirmed: deploy first (done, §13) → key rotation later → ma
 - **Docs truth pass (code-verified inventory):** `src/app/roadmap/page.tsx` — 7 stale items moved to Shipped (changelog, roadmap, no-bot, AI chat/RAG, share links, manager scorecard, live transcription with corrected detail), SEO count 14→21+, ROI-placement corrected, demo fiction labeled, in-progress reduced to the two real items (store submission, Paddle verification). `CHANGELOG.md` Unreleased brought current Jun→Dec. `README.md` counts/stack/auth-exceptions corrected (87 route files, ~1,590 tests, Groq-primary AI). Canonical-doc order now: live code/prod → this audit → DEVELOPMENT_FRONTIER → Nov-5 plan.
 - **Gates:** `tsc` 0 errors; full vitest 1595/1597 before proof refresh (failures: both 7-day freshness gates — loadtest refreshed by live k6 against prod: home p95 211ms / demo 172ms, 291 iterations, gate 6/6; proof-openai freshness remains red until key rotation, by design); `next build` exit 0 re-verified via the bundle-proof regeneration.
 - **Signed-in local sweep:** still blocked by Clerk's instance-level new-device email challenge (no API toggle; `fva [99999,-1]` on minted tokens; "Use another method" offers email code only). mail.tm remains down (404, Dec 17 retry). A verified-email test user (`gaugesweepdec`, Clerk `user_3Nbqpq2emttaIvbyFdXWaGL7CPw`) exists for when an inbox works; the authed layer continues to be covered by 1,590 unit tests + the clean Nov-6 prod sweep.
+
+---
+
+## 15. Launch marketing pack — 2026-12-18 (DRAFT, gated on key rotation)
+
+Created `docs/marketing/LAUNCH-PACK.md` while keys rotate "later" (owner decision). Four parallel draft lanes (LinkedIn ×4 posts + DM template + hashtags; X thread ×7 + 3 standalone + reply playbook + 4 video alt-texts; Reddit r/sales workflow + "best notetaker" template + r/RevOps variant with verbatim disclosure line; Product Hunt tagline/description/maker comment/gallery + sequential gate checklist), assembled into one pack with an asset map (all 13 cited assets verified on disk: 4 videos ffprobe-checked 15s/25s/39s/30s, 5 product stills, 3 store screenshots 1280×800).
+
+**Adversarial fact-check (independent reviewer, 67 claims): 50 OK, 17 findings — all fixed and re-measured in-session:**
+- 10× tier-by-omission: browser recording / live transcription / Slack competitor alerts are **Pro-only** (`plans.ts:113,148-150,155`) but were presented unqualified in places a free reader would assume free access. All fixed with explicit "(Pro)" / "on Pro" qualifiers; X thread 5/7 now lists them.
+- Date conflation: "2023 restructure" → "rise since 2023 (following the March 2025 restructure)".
+- PH description annotation 413→407 measured, then rewritten with tier qualifiers = 470/500 verified; tagline rewritten to carry its Pro qualifier (48/60).
+- Demo labels added to LinkedIn Post 1–3 visuals, X post B, and PH gallery captions 1–4.
+- Three claim groups the reviewer couldn't verify from `plans.ts` alone were verified against code: supported formats (MP3/WAV/OGG/FLAC/MP4/AAC/WebM — `file-validation.ts:16-23`, copy already said MP3/WAV/M4A which is a true subset), MEDDIC/BANT/SPIN (`analysis-pipeline.ts:8-15`, prompts include `spin`), extension mechanics (key in `chrome.storage.session` per `shared.js:278-285` + sidepanel `getApiKeyFromSession`; capture starts only in the Record click handler `sidepanel.js:811+`; only endpoints = app origin + localhost). Copy softened from absolute "session memory / zero third-party SDKs" to precise "session storage / not persistent local storage" phrasing.
+- Alt-text scene specifics (names/timestamps/quotes) trimmed to verified labels — frames were not watched; re-shoot/re-write after key rotation with real output.
+
+**Hard gate stands:** nothing in the pack publishes until `node scripts/prove-openai.mjs` passes with rotated keys + one real prod summary (§5 checklist). Reddit also requires the 2-week comment-first period first.
