@@ -1,7 +1,7 @@
 {
   "ok": true,
   "provider": "groq",
-  "latencyMs": 268,
+  "latencyMs": 804,
   "status": 200,
   "reply": "pong",
   "results": [
@@ -9,7 +9,7 @@
       "provider": "openai",
       "ok": false,
       "status": 429,
-      "latencyMs": 1792,
+      "latencyMs": 1908,
       "model": "gpt-4o-mini",
       "usage": null,
       "reply": null,
@@ -19,20 +19,23 @@
       "provider": "groq",
       "ok": true,
       "status": 200,
-      "latencyMs": 268,
-      "model": "llama-3.1-8b-instant",
+      "latencyMs": 804,
+      "model": "openai/gpt-oss-20b",
       "usage": {
-        "queue_time": 0.052192,
-        "prompt_tokens": 43,
-        "prompt_time": 0.002074435,
-        "completion_tokens": 2,
-        "completion_time": 0.007949687,
-        "total_tokens": 45,
-        "total_time": 0.010024122
+        "queue_time": 0.367742359,
+        "prompt_tokens": 82,
+        "prompt_time": 0.004638575,
+        "completion_tokens": 38,
+        "completion_time": 0.038325177,
+        "total_tokens": 120,
+        "total_time": 0.042963752,
+        "completion_tokens_details": {
+          "reasoning_tokens": 28
+        }
       },
       "reply": "pong",
       "error": null
     }
   ],
-  "timestamp": "2026-10-26T18:00:00.000Z"
+  "timestamp": "2026-12-18T18:17:50.411Z"
 }

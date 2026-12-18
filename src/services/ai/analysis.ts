@@ -93,7 +93,7 @@ export class AnalysisService {
     }
 
     const response = await this.groqOpenai.chat.completions.create({
-      model: 'llama-3.3-70b-versatile',
+      model: 'openai/gpt-oss-120b', // ponytail: llama-3.3-70b-versatile was decommissioned on Groq (404); gpt-oss-120b is the current flagship in the account model list (verified 2026-12-18)
       messages: [
         { role: 'system', content: prompt },
         { role: 'user', content: this.buildUserMessage(transcript, segments) }

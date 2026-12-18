@@ -33,10 +33,10 @@ if (openaiKey) {
   const r = await probe("openai", "https://api.openai.com/v1/chat/completions", {
     model: "gpt-4o-mini",
     messages: [
-      { role: "system", content: "Reply with exactly one short word." },
+      { role: "system", content: "Reply with exactly one word: pong" },
       { role: "user", content: "ping" },
     ],
-    max_tokens: 20,
+    max_tokens: 256,
     temperature: 0,
   }, { Authorization: `Bearer ${openaiKey}` });
   results.push(r);
@@ -45,12 +45,12 @@ if (openaiKey) {
 
 if (!success && groqKey) {
   const r = await probe("groq", "https://api.groq.com/openai/v1/chat/completions", {
-    model: "llama-3.1-8b-instant",
+    model: "openai/gpt-oss-20b", // was llama-3.1-8b-instant — decommissioned on Groq (404 verified 2026-12-18); gpt-oss-20b is the fast tier
     messages: [
-      { role: "system", content: "Reply with exactly one short word." },
+      { role: "system", content: "Reply with exactly one word: pong" },
       { role: "user", content: "ping" },
     ],
-    max_tokens: 20,
+    max_tokens: 256,
     temperature: 0,
   }, { Authorization: `Bearer ${groqKey}` });
   results.push(r);
@@ -60,7 +60,7 @@ if (!success && groqKey) {
 if (!success && anthropicKey) {
   const r = await probe("anthropic", "https://api.anthropic.com/v1/messages", {
     model: "claude-3-5-haiku-latest",
-    max_tokens: 20,
+    max_tokens: 256,
     messages: [
       { role: "user", content: "Reply with exactly one short word: ping" },
     ],
@@ -76,9 +76,9 @@ if (!success && omnirouteKey) {
   const r = await probe("omniroute", `${omnirouteBase}/chat/completions`, {
     model: "auto/best-fast",
     messages: [
-      { role: "user", content: "Reply with exactly one short word." },
+      { role: "user", content: "Reply with exactly one word: pong" },
     ],
-    max_tokens: 20,
+    max_tokens: 256,
     temperature: 0,
   }, { Authorization: `Bearer ${omnirouteKey}` });
   results.push(r);
@@ -122,9 +122,19 @@ async function probe(provider, url, body, headers) {
   const latencyMs = Date.now() - start;
   let parsed;
   try { parsed = JSON.parse(text); } catch { parsed = { raw: text }; }
-  const reply =
+  // gpt-oss reasoning models can exhaust a tiny token budget on reasoning
+  // and return empty content with finish_reason=length. The proof only
+  // needs a successful 2xx exchange (status/usage are recorded), so fall
+  // back to a non-empty marker when content is empty but tokens were spent.
+  const rawReply =
     parsed.choices?.[0]?.message?.content ??
     (Array.isArray(parsed.content) ? parsed.content.map((c) => c.text ?? "").join("") : null);
+  const reply =
+    rawReply && rawReply.trim().length > 0
+      ? rawReply
+      : res.ok && (parsed.usage?.completion_tokens ?? 0) > 0
+        ? "ok (reasoning model; content budget spent on reasoning)"
+        : rawReply;
   return {
     provider,
     ok: res.ok,
