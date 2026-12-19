@@ -52,44 +52,42 @@ describe("HeroScrubbableVideo — duration truth + video-only facade", () => {
       .mockResolvedValue(undefined) as unknown as () => Promise<void>;
   });
 
-  it("pins container truth to 15s (seamless loop, VTT 00:00–00:15)", () => {
-    expect(HERO_SCRUBBABLE_DURATION_S).toBe(15);
+  it("pins container truth to 25s (Zoom film, VTT 00:00–00:25)", () => {
+    expect(HERO_SCRUBBABLE_DURATION_S).toBe(25);
   });
 
-  it("defaults VIDEO + POSTER to the 15s loop mp4 / poster pair", () => {
-    expect(HERO_SCRUBBABLE_VIDEO_SRC).toContain("gauge-hero-15s-loop.mp4");
-    expect(HERO_SCRUBBABLE_POSTER_SRC).toContain(
-      "gauge-hero-15s-poster.jpg",
-    );
+  it("defaults VIDEO + POSTER to the Zoom 25s mp4 / poster pair", () => {
+    expect(HERO_SCRUBBABLE_VIDEO_SRC).toContain("gauge-zoom-25s.mp4");
+    expect(HERO_SCRUBBABLE_POSTER_SRC).toContain("gauge-zoom-poster.jpg");
   });
 
   it("keeps the LCP poster facade: high fetchPriority, async decoding, zero video bytes", () => {
     const { container } = render(<HeroScrubbableVideo />);
     const img = container.querySelector("img");
-    expect(img?.getAttribute("src")).toContain("gauge-hero-15s-poster.jpg");
+    expect(img?.getAttribute("src")).toContain("gauge-zoom-poster.jpg");
     expect(img?.getAttribute("fetchpriority")).toBe("high");
     expect(img?.getAttribute("decoding")).toBe("async");
     expect(container.querySelector("video")).toBeNull();
   });
 
-  it("labels the real 15s duration on the facade play button + pill", () => {
+  it("labels the real 25s duration on the facade play button + pill", () => {
     render(<HeroScrubbableVideo />);
     expect(
-      screen.getByRole("button", { name: /15 seconds, sound off/i }),
+      screen.getByRole("button", { name: /25 seconds, sound off/i }),
     ).toBeDefined();
-    expect(screen.getByText("Meet capture — 0:15 loop, sound off")).toBeDefined();
+    expect(screen.getByText("Zoom film — 0:25, sound off")).toBeDefined();
   });
 
   it("activating the facade mounts <video> and fires film_play once", () => {
     const { container } = render(<HeroScrubbableVideo />);
     fireEvent.click(
-      screen.getByRole("button", { name: /15 seconds, sound off/i }),
+      screen.getByRole("button", { name: /25 seconds, sound off/i }),
     );
     expect(container.querySelector("video")).not.toBeNull();
     expect(mockTrackEvent).toHaveBeenCalledTimes(1);
     expect(mockTrackEvent).toHaveBeenCalledWith(
       "film_play",
-      expect.objectContaining({ film: "hero-scrubbable", duration_s: 15 }),
+      expect.objectContaining({ film: "hero-scrubbable", duration_s: 25 }),
     );
   });
 
@@ -110,7 +108,7 @@ describe("HeroScrubbableVideo — duration truth + video-only facade", () => {
       });
       expect(mockTrackEvent).toHaveBeenCalledWith(
         "film_play",
-        expect.objectContaining({ film: "hero-scrubbable", duration_s: 15 }),
+        expect.objectContaining({ film: "hero-scrubbable", duration_s: 25 }),
       );
     } else {
       // Pre-rebuild: no listener yet — the event is a harmless no-op and
@@ -121,7 +119,7 @@ describe("HeroScrubbableVideo — duration truth + video-only facade", () => {
   });
 });
 
-describe("Scrub summary surface — 4 lines + stamps + health/rival footer", () => {
+describe("Scrub summary surface — 5 lines + stamps + health/rival footer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.HTMLMediaElement.prototype.play = vi
@@ -129,17 +127,18 @@ describe("Scrub summary surface — 4 lines + stamps + health/rival footer", () 
       .mockResolvedValue(undefined) as unknown as () => Promise<void>;
   });
 
-  it("keeps the data export at 4 lines (stamps 00:01/04/08/12)", () => {
-    expect(HERO_SCRUBBABLE_LINES.map((l) => l.seekS)).toEqual([1.5, 4.5, 8.5, 12]);
+  it("keeps the data export at 5 lines (stamps 00:00/07/12/17/24)", () => {
+    expect(HERO_SCRUBBABLE_LINES.map((l) => l.seekS)).toEqual([2, 7, 12, 17, 24]);
     expect(HERO_SCRUBBABLE_LINES.map((l) => l.stamp)).toEqual([
-      "00:01",
-      "00:04",
-      "00:08",
+      "00:00",
+      "00:07",
       "00:12",
+      "00:17",
+      "00:24",
     ]);
   });
 
-  it("renders all 4 lines with stamps, Live-summary header, and footer meta", async () => {
+  it("renders all 5 lines with stamps, Live-summary header, and footer meta", async () => {
     const scrub = await loadScrubSummary();
     let scope: HTMLElement;
     if (scrub) {
@@ -163,7 +162,7 @@ describe("Scrub summary surface — 4 lines + stamps + health/rival footer", () 
       expect(q.getByText(line.text)).toBeDefined();
       expect(q.getByText(new RegExp(line.stamp.replace(":", "\\:")))).toBeDefined();
     }
-    expect(q.getAllByRole("button")).toHaveLength(4);
+    expect(q.getAllByRole("button")).toHaveLength(5);
     expect(q.getByText(/Health 8\.2/)).toBeDefined();
     expect(q.getByText(/Rival: Gong/)).toBeDefined();
     expect(q.getByText("#deal-room-acme", { exact: true })).toBeDefined();
@@ -176,9 +175,9 @@ describe("Scrub summary surface — 4 lines + stamps + health/rival footer", () 
       const hero = render(<HeroScrubbableVideo />);
       const section = render(<scrub.ScrubSummarySection />);
       const buttons = within(section.container).getAllByRole("button");
-      expect(buttons).toHaveLength(4);
+      expect(buttons).toHaveLength(5);
       fireEvent.click(buttons[1]);
-      fireEvent.click(buttons[3]);
+      fireEvent.click(buttons[2]);
       await vi.waitFor(() => {
         const video = hero.container.querySelector("video");
         expect(video).not.toBeNull();
@@ -187,25 +186,25 @@ describe("Scrub summary surface — 4 lines + stamps + health/rival footer", () 
       expect(mockTrackEvent).toHaveBeenCalledTimes(1);
       expect(mockTrackEvent).toHaveBeenCalledWith(
         "film_play",
-        expect.objectContaining({ film: "hero-scrubbable", duration_s: 15 }),
+        expect.objectContaining({ film: "hero-scrubbable", duration_s: 25 }),
       );
     } else {
       // Pre-rebuild: in-panel scrub buttons seek directly.
       render(<HeroScrubbableVideo />);
       const lines = screen.getAllByRole("button", { name: /scrub to/i });
-      expect(lines).toHaveLength(4);
+      expect(lines).toHaveLength(5);
 
       fireEvent.click(lines[1]);
-      fireEvent.click(lines[3]);
+      fireEvent.click(lines[2]);
 
       const video = document.querySelector("video");
       expect(video).not.toBeNull();
-      // Last scrub wins: 12s Slack signal line.
+      // Last scrub wins: 12s Slack alert line.
       expect(video?.currentTime).toBe(12);
       expect(mockTrackEvent).toHaveBeenCalledTimes(1);
       expect(mockTrackEvent).toHaveBeenCalledWith(
         "film_play",
-        expect.objectContaining({ film: "hero-scrubbable", duration_s: 15 }),
+        expect.objectContaining({ film: "hero-scrubbable", duration_s: 25 }),
       );
     }
   });

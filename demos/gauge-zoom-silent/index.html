@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080" />
+<title>Gauge — Zoom | Silent Studio Film</title>
+<style>
+@font-face{font-family:'Geist';src:url('assets/fonts/Geist.woff2') format('woff2');font-weight:100 900;font-style:normal}
+@font-face{font-family:'Geist Mono';src:url('assets/fonts/GeistMono.woff2') format('woff2');font-weight:100 900;font-style:normal}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;background:#0B1026;overflow:hidden}
+body{font-family:'Geist',system-ui,sans-serif;color:#fff}
+#root{position:relative;width:100%;height:100%;overflow:hidden;background:#0B1026}
+.mono{font-family:'Geist Mono',monospace}
+.clip{position:absolute;inset:0;display:flex;flex-direction:column}
+.grain{position:absolute;inset:0;opacity:.10;background-image:radial-gradient(rgba(255,255,255,.16) 1px,transparent 1px);background-size:3px 3px;pointer-events:none}
+#wall{position:absolute;inset:0;display:flex;flex-direction:column;gap:26px;padding:120px 140px;opacity:.5}
+.wline{height:34px;border-radius:8px;background:#1B2347}
+.wline.hot{background:#FFC24B}
+.kicker{font-family:'Geist Mono',monospace;font-size:22px;font-weight:700;letter-spacing:.34em;color:#9AA3C7}
+.huge{font-weight:900;letter-spacing:-.03em;line-height:1.08}
+.hl{background:#FFC24B;color:#0B1026;padding:4px 20px;border-radius:12px}
+.alertcard{background:#141B3D;border:3px solid #FFC24B;border-radius:28px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.chip{display:inline-block;background:#FF5A2E;color:#fff;font-weight:800;border-radius:999px;padding:14px 30px;font-size:34px;letter-spacing:.02em}
+.wordrow{display:flex;align-items:center;gap:26px}
+.worddot{width:26px;height:26px;border-radius:50%;background:#FFC24B;flex:none}
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="gauge-zoom" data-width="1920" data-height="1080" data-duration="25">
+
+<!-- Z1 0-5s WIDE WALL -> ZOOM -->
+<section class="clip" data-start="0" data-duration="5" id="z1">
+<div id="wall">
+<div class="wline" style="width:78%"></div><div class="wline" style="width:64%"></div><div class="wline" style="width:84%"></div><div class="wline" style="width:58%"></div><div class="wline" style="width:72%"></div>
+<div class="wline hot" id="wall-hot" style="width:66%"></div>
+<div class="wline" style="width:80%"></div><div class="wline" style="width:60%"></div><div class="wline" style="width:76%"></div><div class="wline" style="width:68%"></div><div class="wline" style="width:82%"></div>
+</div>
+<div id="z1-inner" style="flex:1;position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:0 120px 110px">
+<div id="z1-kicker" class="kicker">A FULL CALL TRANSCRIPT</div>
+<div id="z1-h" class="huge" style="margin-top:18px;font-size:118px;text-align:center">ONE LINE<br>CHANGES THE DEAL</div>
+</div>
+</section>
+
+<!-- Z2 5-10s PUNCH-IN -->
+<section class="clip" data-start="5" data-duration="5" id="z2">
+<div id="z2-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 140px">
+<div id="z2-kicker" class="kicker">00:14:22 · SARAH CHEN · ACME</div>
+<div id="z2-quote" style="margin-top:28px;font-size:104px;font-weight:800;letter-spacing:-.025em;line-height:1.12;text-align:center">“we’re also looking<br>at <span class="hl">Gong</span>.”</div>
+<div id="z2-sub" class="mono" style="margin-top:30px;font-size:24px;color:#9AA3C7">SAID ONCE · FOURTEEN MINUTES IN</div>
+</div>
+</section>
+
+<!-- Z3 10-15s ALERT -->
+<section class="clip" data-start="10" data-duration="5" id="z3">
+<div id="z3-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 160px">
+<div id="z3-card" class="alertcard" style="width:1280px;padding:48px 56px">
+<div style="display:flex;align-items:center;gap:20px">
+<span style="width:64px;height:64px;border-radius:16px;background:#FF5A2E;color:#fff;display:flex;align-items:center;justify-content:center;font-size:36px;font-weight:900">#</span>
+<div>
+<div style="font-size:40px;font-weight:900">#deal-room-acme · NOW</div>
+<div class="mono" style="font-size:22px;color:#9AA3C7;margin-top:6px">SARAH CHEN · 00:14:22 · EXACT QUOTE + CALL LINK</div>
+</div>
+</div>
+<div style="margin-top:28px;font-size:48px;font-weight:700;line-height:1.25;color:#fff">“we’re also looking at <span class="hl">Gong</span>.”</div>
+</div>
+<div id="z3-h" class="huge" style="margin-top:36px;font-size:76px;text-align:center">IN SLACK — BEFORE YOUR<br>FOLLOW-UP LANDS</div>
+</div>
+</section>
+
+<!-- Z4 15-20s THREE WORDS -->
+<section class="clip" data-start="15" data-duration="5" id="z4">
+<div id="z4-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+<div id="z4-kicker" class="kicker">AND THE REST, DONE FOR YOU</div>
+<div style="margin-top:36px;display:flex;flex-direction:column;gap:26px;align-items:flex-start">
+<div class="wordrow" id="z4-w1"><span class="worddot"></span><span class="huge" style="font-size:92px">SUMMARY</span></div>
+<div class="wordrow" id="z4-w2"><span class="worddot"></span><span class="huge" style="font-size:92px">OWNERS + DATES</span></div>
+<div class="wordrow" id="z4-w3"><span class="worddot"></span><span class="huge" style="font-size:92px">SCORECARD</span></div>
+</div>
+</div>
+</section>
+
+<!-- Z5 20-23s PRICE -->
+<section class="clip" data-start="20" data-duration="3" id="z5">
+<div id="z5-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+<div id="z5-kicker" class="kicker">NO PER-SEAT MATH</div>
+<div id="z5-price" class="huge" style="margin-top:16px;font-size:190px">$9<span style="font-size:96px;color:#9AA3C7">/mo</span> <span style="color:#FFC24B">FLAT</span></div>
+<div id="z5-sub" class="mono" style="margin-top:18px;font-size:24px;color:#9AA3C7">NOT PER SEAT · CANCEL ANYTIME</div>
+</div>
+</section>
+
+<!-- Z6 23-25s LOGO LOCKUP -->
+<section class="clip" data-start="23" data-duration="2" id="z6">
+<div id="z6-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+<img id="z6-logo" src="assets/gauge-logo.png" alt="Gauge" style="width:230px;height:230px;object-fit:contain" />
+<div id="z6-name" class="huge" style="margin-top:18px;font-size:92px">GAUGE</div>
+<div id="z6-tag" style="margin-top:10px;font-size:40px;font-weight:700;color:#fff">Know the moment. Start free.</div>
+<div id="z6-cta" class="mono" style="margin-top:14px;font-size:22px;color:#9AA3C7">300 FREE MINUTES · NO CARD · usegauge.vercel.app/demo</div>
+</div>
+</section>
+
+<div class="grain"></div>
+</div>
+<script src="assets/gsap.min.js"></script>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#wall",{scale:1},{scale:1.55,duration:5,ease:"power2.in"},0);
+tl.fromTo("#z1-kicker",{y:14,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},.3);
+tl.fromTo("#z1-h",{y:32,autoAlpha:0},{y:0,autoAlpha:1,duration:.6,ease:"expo.out"},.5);
+tl.to("#z1-inner",{autoAlpha:0,duration:.3},4.7); tl.set("#z1-inner",{autoAlpha:0},5);
+tl.fromTo("#z2-kicker",{y:14,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},5.2);
+tl.fromTo("#z2-quote",{scale:.92,autoAlpha:0},{scale:1,autoAlpha:1,duration:.55,ease:"expo.out"},5.4);
+tl.fromTo("#z2-sub",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},6.1);
+tl.to("#z2-inner",{autoAlpha:0,duration:.3},9.7); tl.set("#z2-inner",{autoAlpha:0},10);
+tl.fromTo("#z3-card",{y:36,scale:.96,autoAlpha:0},{y:0,scale:1,autoAlpha:1,duration:.55,ease:"expo.out"},10.2);
+tl.fromTo("#z3-h",{y:24,autoAlpha:0},{y:0,autoAlpha:1,duration:.5,ease:"expo.out"},10.7);
+tl.to("#z3-inner",{autoAlpha:0,duration:.3},14.7); tl.set("#z3-inner",{autoAlpha:0},15);
+tl.fromTo("#z4-kicker",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},15.2);
+tl.fromTo("#z4-w1",{x:-30,autoAlpha:0},{x:0,autoAlpha:1,duration:.45,ease:"expo.out"},15.4);
+tl.fromTo("#z4-w2",{x:-30,autoAlpha:0},{x:0,autoAlpha:1,duration:.45,ease:"expo.out"},15.75);
+tl.fromTo("#z4-w3",{x:-30,autoAlpha:0},{x:0,autoAlpha:1,duration:.45,ease:"expo.out"},16.1);
+tl.to("#z4-inner",{autoAlpha:0,duration:.3},19.7); tl.set("#z4-inner",{autoAlpha:0},20);
+tl.fromTo("#z5-kicker",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},20.2);
+tl.fromTo("#z5-price",{y:30,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:"expo.out"},20.4);
+tl.fromTo("#z5-sub",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},20.9);
+tl.to("#z5-inner",{autoAlpha:0,duration:.3},22.7); tl.set("#z5-inner",{autoAlpha:0},23);
+tl.fromTo("#z6-logo",{scale:.7,autoAlpha:0},{scale:1,autoAlpha:1,duration:.5,ease:"back.out(1.4)"},23.1);
+tl.fromTo("#z6-name",{y:18,autoAlpha:0},{y:0,autoAlpha:1,duration:.45,ease:"expo.out"},23.35);
+tl.fromTo("#z6-tag",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},23.55);
+tl.fromTo("#z6-cta",{y:10,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},23.7);
+window.__timelines = window.__timelines || {};
+window.__timelines["gauge-zoom"] = tl;
+</script>
+</body>
+</html>

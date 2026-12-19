@@ -303,3 +303,15 @@ Owner rejected the VO demos ("new script, remove voice, new everything") and con
 - **Checks:** `hyperframes check` ok:true (0 errors; 8 lint + 2 contrast warnings accepted as style notes). One honesty fix during validation: scene 6 struck "$100+/seat/mo" (unverifiable competitor figure) → reworded to generic "per-seat math crossed out" in spec; the $9/mo flat claim is `plans.ts`-verified.
 - **Renders:** `docs/marketing/video-vo/gauge-1422-silent.mp4` (30.0s, 1920×1080, 1.6MB, silent — autoplay-safe) + `gauge-1422-music.mp4` (2.3MB, generated pulse bed, −16.05 LUFS / −11.58 TP). Frames eyeballed at 2/6/11/16/22/26/29s: verdict stamp, alert stack, and pricing strike all legible.
 - The earlier VO demos (§17) remain on disk/committed for reference; this silent film supersedes them per owner direction. Nothing publishes until owner picks.
+
+---
+
+## 19. "Zoom" silent film v2 + website hero swap — 2026-12-20
+
+Owner feedback on the 14:22 Line cut: new content, zoom in, eye-strain too high, new colors/fonts/templates, real Gauge logo at the end, and put it on the website. Built `demos/gauge-zoom-silent/` from scratch (new project/concept/palette/type):
+
+- **Concept "One line changes the deal":** transcript-wall zoom (0–5s) → quote punch-in (5–10s) → Slack alert slam (10–15s) → SUMMARY/OWNERS/SCORECARD stack (15–20s) → `$9/mo FLAT` (20–23s) → **real Gauge logo lockup** (23–25s, `public/gauge-logo-white.png` — the stock `gauge-logo.png` is near-black on transparent, invisible on the navy ground; pixel-sampled avg ~(10,10,10) to confirm).
+- **Readability (owner's eye-strain point):** Geist + Geist Mono via local `@font-face` (vendored woff2 from the repo's own Next.js font cache — no network at render), ink-navy `#0B1026` ground, signal gold `#FFC24B`, vermilion alerts; **nothing under 44px** except 22–24px mono kickers at high contrast; headlines 76–190px, one idea per beat.
+- **Validation:** `hyperframes check` ok:true (0 errors, 0 contrast errors) → render → ffprobe 1920×1080, 25.0s, 4.2MB → frames eyeballed at 2/7/12/17/21/24s (logo end-card verified white-on-navy). Music bed generated (sine pulse + pink noise), −16 LUFS.
+- **Website integration:** `public/videos/gauge-zoom-25s.mp4` + `gauge-zoom-poster.jpg` (logo frame) + `gauge-zoom-captions.vtt` (5 cues). `src/components/hero-scrubbable-video.tsx` defaults repointed (video/poster/captions/duration 25s/5 scrub lines: hook 00:00, quote 00:07, Slack 00:12, notes 00:17, logo 00:24); `NEXT_PUBLIC_DEMO_VIDEO_URL` override unchanged. `src/test/hero-scrubbable-video.test.tsx` updated (duration 25, 5 lines, film_play duration_s 25) — **9/9 pass; full suite 1597/1597 green** (first fully-green full run — proof-openai freshness holds on the Dec-18 rotation proof); `tsc` 0; `next build` exit 0.
+- **Rollback:** reverting the wiring commit restores the 15s loop hero instantly (old assets untouched in `public/videos/`).
