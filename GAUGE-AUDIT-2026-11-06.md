@@ -292,3 +292,14 @@ Owner chose: both concepts sequenced (15s first, then 35s/39s film), AI sample +
 - **Checks fixed en route:** two WCAG contrast failures found by `hyperframes check` and fixed in the compositions (mgmt header 0.5→0.72 alpha; 15s SPEAKING chip #0E7C6B→#0A5F50) — both projects now `ok:true` (0 errors).
 - **Renders (all 1920×1080 H.264 + faststart):** `docs/marketing/video-vo/gauge-15s-vo.mp4` (15.0s, 2.7MB, −16.15 LUFS / −1.42 TP), `gauge-15s-silent.mp4` (2.5MB), `gauge-39s-vo.mp4` (39.0s, 10.4MB, −16.33 LUFS), `gauge-39s-silent.mp4` (9.8MB). Contact-sheet frames eyeballed at 2s/13s/26s/33s — hook, notes, and 15s loop frames legible, no clipped VO tails, on-screen text carries the story muted.
 - **Status:** demos await owner pick (which cut, which voice). Nothing publishes until picked + labeled-context caption attached (pack §E/§F). HyperFrames render telemetry line notes the desktop app (Framey) as the editing path; usage reported `unknown/consent_required` by the CLI.
+
+---
+
+## 18. Brand-new silent studio film "The 14:22 Line" — 2026-12-20
+
+Owner rejected the VO demos ("new script, remove voice, new everything") and confirmed: fresh concept + script + visuals, NO voiceover. Built from scratch in `demos/gauge-1422-silent/` (new project, new kinetic-type evidence design: black timestamp open → quote extraction → verdict stamp → alert stack → scorecard → pricing strike → lockup; no Three.js, no tape/cards, no reused scenes).
+
+- **Script:** `docs/marketing/VIDEO-NEW-SCRIPT.md` — 7-scene beat-locked on-screen script (text carries 100%), LinkedIn + X captions, production spec, honesty labels (demo render).
+- **Checks:** `hyperframes check` ok:true (0 errors; 8 lint + 2 contrast warnings accepted as style notes). One honesty fix during validation: scene 6 struck "$100+/seat/mo" (unverifiable competitor figure) → reworded to generic "per-seat math crossed out" in spec; the $9/mo flat claim is `plans.ts`-verified.
+- **Renders:** `docs/marketing/video-vo/gauge-1422-silent.mp4` (30.0s, 1920×1080, 1.6MB, silent — autoplay-safe) + `gauge-1422-music.mp4` (2.3MB, generated pulse bed, −16.05 LUFS / −11.58 TP). Frames eyeballed at 2/6/11/16/22/26/29s: verdict stamp, alert stack, and pricing strike all legible.
+- The earlier VO demos (§17) remain on disk/committed for reference; this silent film supersedes them per owner direction. Nothing publishes until owner picks.
