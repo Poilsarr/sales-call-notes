@@ -280,3 +280,15 @@ Owner rotated keys in Vercel + redeployed, then updated local `.env.local`. Veri
 - **CI catch (commit `eeeff8e`):** Awaken on `f7b4c27` failed on 2 stale assertions pinning `llama-3.3-70b-versatile` in `src/test/services/analysis.test.ts` — updated to `gpt-oss-120b`. CI + Awaken + React Doctor green on `eeeff8e`; prod serving `eeeff8e`.
 - **Still open (owner):** top up OpenAI credits (429); Clerk production instance; attach `usegauge.com`; mail.tm still 404 on Dec 19 retry → signed-in sweep still waits (test user `gaugesweepdec` exists).
 - **Marketing gate now OPEN** per pack §5 step 1 (keys verified) — pack remains DRAFT until the owner says publish; recommended first real-output step: re-record demo assets with a real prod call once the signed-in sweep or manual sign-in is available.
+
+---
+
+## 17. Male-VO studio demos — 2026-12-20 (owner-pick pending)
+
+Owner chose: both concepts sequenced (15s first, then 35s/39s film), AI sample + record-it-yourself script.
+
+- **Script pack:** `docs/marketing/VIDEO-VO-PACK.md` — beat-locked VO scripts for the 39s mgmt film (5 beats → 0-8/8-18/18-28/28-39 scene structure) and the 15s loop (4 beats), LinkedIn + X captions, record-it-yourself direction/timing, and the validation plan. Claims re-verified vs `plans.ts` (300 free min, $9 flat Pro; browser-recording/alerts are Pro-only and worded so).
+- **Voice:** Kokoro-82M (house 30s demo engine) is NOT installed in this environment and HeyGen needs sign-in (free OAuth allowance exists but was not used); demos use macOS `say` Daniel (en_GB male) as the reviewable sample. Per-beat WAVs generated at tuned rates, laid on beat starts (39s: 1.0/8.2/16.2/24.2/30.5; 15s: 0.3/3.0/7.5/11.2), mixed + loudnorm to −16 LUFS / −1.5 TP. Swap path documented in the pack (pip install kokoro → same mux).
+- **Checks fixed en route:** two WCAG contrast failures found by `hyperframes check` and fixed in the compositions (mgmt header 0.5→0.72 alpha; 15s SPEAKING chip #0E7C6B→#0A5F50) — both projects now `ok:true` (0 errors).
+- **Renders (all 1920×1080 H.264 + faststart):** `docs/marketing/video-vo/gauge-15s-vo.mp4` (15.0s, 2.7MB, −16.15 LUFS / −1.42 TP), `gauge-15s-silent.mp4` (2.5MB), `gauge-39s-vo.mp4` (39.0s, 10.4MB, −16.33 LUFS), `gauge-39s-silent.mp4` (9.8MB). Contact-sheet frames eyeballed at 2s/13s/26s/33s — hook, notes, and 15s loop frames legible, no clipped VO tails, on-screen text carries the story muted.
+- **Status:** demos await owner pick (which cut, which voice). Nothing publishes until picked + labeled-context caption attached (pack §E/§F). HyperFrames render telemetry line notes the desktop app (Framey) as the editing path; usage reported `unknown/consent_required` by the CLI.

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080" />
+<title>Gauge — No Bot Joins | Hero Loop 15s</title>
+<script src="assets/gsap.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#F5F0E6}
+body{font-family:sans-serif;color:#131316}
+#root{position:relative;width:1920px;height:1080px;overflow:hidden;background:#F5F0E6}
+.mono{font-family:monospace}
+.serif{font-family:serif;font-style:italic;font-weight:400}
+.clip{position:absolute;inset:0;display:flex;flex-direction:column}
+.grain{position:absolute;inset:0;opacity:.5;background-image:radial-gradient(rgba(19,19,22,.05) 1px,transparent 1px);background-size:5px 5px;pointer-events:none;z-index:5}
+.rule-top{position:absolute;top:0;left:0;right:0;height:6px;background:#131316;z-index:30}
+.card{background:#FFFDF7;border:2px solid #131316;border-radius:14px;box-shadow:6px 6px 0 #131316}
+.chip{display:inline-flex;align-items:center;gap:8px;font-family:monospace;font-size:11px;font-weight:700;padding:7px 14px;border-radius:999px;border:2px solid #131316;white-space:nowrap}
+.chrome-top{position:absolute;top:6px;left:0;right:0;height:54px;display:flex;align-items:center;justify-content:space-between;padding:0 48px;z-index:20;border-bottom:2px solid #131316;background:rgba(245,240,230,.92)}
+.chrome-bottom{position:absolute;bottom:0;left:0;right:0;height:60px;display:flex;align-items:center;gap:16px;padding:0 48px;z-index:20;border-top:2px solid #131316;background:#131316;color:#F5F0E6}
+.scrub{flex:1;height:4px;background:rgba(245,240,230,.2);border-radius:999px;overflow:hidden}
+.scrub-fill{height:100%;width:100%;background:#E8442E}
+.rec-dot{width:10px;height:10px;border-radius:50%;background:#E8442E}
+.tile{border:2px solid #131316;border-radius:12px;overflow:hidden;background:#1b1c20;color:#F5F0E6;position:relative}
+.tile-speaking{outline:3px solid #0E7C6B;outline-offset:-3px}
+.avatar{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:22px;border:2px solid #131316;flex-shrink:0}
+.wave{display:flex;align-items:flex-end;gap:5px;height:64px;background:rgba(245,240,230,.07);border-radius:8px;padding:10px 12px}
+.wave span{display:block;width:10px;background:#F5F0E6;border-radius:3px;height:100%}
+.wave span:nth-child(4n){background:#E8442E}
+.wave span:nth-child(4n+2){background:#0E7C6B}
+.caplog{font-family:monospace;font-size:11px;display:flex;flex-direction:column;gap:6px}
+.caplog div{background:rgba(245,240,230,.07);border:1px solid rgba(245,240,230,.16);border-radius:8px;padding:7px 10px;color:#F5F0E6}
+.cap-line{border-left:4px solid #0E7C6B;background:#FFFDF7;border:2px solid #131316;border-left-width:4px;border-radius:8px;padding:8px 12px;font-size:15px}
+.kicker{font-size:11px;letter-spacing:.22em;font-weight:700}
+#g1-h,#g2-h,#g3-h,#g4-h{text-shadow:0 2px 0 #F5F0E6,0 0 28px #F5F0E6,0 0 60px #F5F0E6}
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="gauge-15s-loop" data-width="1920" data-height="1080" data-duration="15">
+<div class="grain"></div>
+<div class="rule-top"></div>
+
+<div class="chrome-top mono">
+<div style="display:flex;align-items:center;gap:12px"><span style="width:26px;height:26px;border-radius:50%;background:#131316;color:#F5F0E6;display:grid;place-items:center;font-weight:700;font-size:12px">G</span><span style="font-weight:800">GAUGE</span><span style="font-size:10px;color:#4A4A48">HERO LOOP · 15 SECONDS · SEAMLESS</span></div>
+<div style="display:flex;gap:8px;font-size:10px;align-items:center"><span class="chip" style="background:#FFFDF7">ACME CORP · DISCOVERY</span><span class="chip" style="background:#131316;color:#F5F0E6"><span class="rec-dot" id="rec-dot"></span>&nbsp;REC</span></div>
+</div>
+<div class="chrome-bottom mono">
+<span id="tc" style="font-size:12px">0:00</span>
+<div class="scrub"><div class="scrub-fill" id="scrub"></div></div>
+<span style="font-size:10px;color:rgba(245,240,230,.85)">BROWSER AUDIO · NO BOT JOINS · LOOP</span>
+</div>
+
+<!-- F1 0-3 HOOK -->
+<section class="clip" data-start="0" data-duration="3" data-track-index="0" id="g1">
+<div id="g1-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:120px 72px 90px">
+<div id="g1-kicker" class="mono kicker" style="color:#A82A1A">LIVE GOOGLE MEET · NO BOT JOINS</div>
+<h1 id="g1-h" style="font-size:92px;font-weight:900;letter-spacing:-0.045em;line-height:.94;margin-top:14px">THE LINE YOU&rsquo;D<br><span class="serif">MISS.</span></h1>
+<div id="g1-card" style="position:relative;margin-top:22px;width:780px;text-align:left">
+<div class="card" style="padding:16px 18px">
+<div class="mono" style="font-size:10px;display:flex;justify-content:space-between"><span>TRANSCRIPT — 00:14:22</span><span style="color:#A82A1A">● MISSED ONCE</span></div>
+<div style="margin-top:10px;font-size:20px;line-height:1.5">&ldquo;we&rsquo;re also looking at <span style="background:#D9A21B;padding:1px 10px;border-radius:6px;font-weight:800">Gong</span>.&rdquo; <span style="opacity:.55">— Customer</span></div>
+</div>
+</div>
+<div id="g1-row" style="margin-top:16px;display:flex;gap:10px;align-items:center">
+<div class="avatar" style="background:#E8442E;color:#FFFDF7">SC</div>
+<div style="text-align:left"><div style="font-weight:800">Sarah Chen — Customer</div><div class="mono" style="font-size:11px;color:#4A4A48">said it once · Gauge caught it</div></div>
+<span class="chip" style="margin-left:12px;background:#D9A21B">⚡ RIVAL NAMED</span>
+</div>
+</div>
+</section>
+
+<!-- F2 2.6-7.6 MEET CAPTURE -->
+<section class="clip" data-start="2.6" data-duration="5" data-track-index="1" id="g2">
+<div id="g2-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:110px 72px 90px">
+<div id="g2-kicker" class="mono kicker" style="color:#0A5C50;text-align:center">GAUGE CHROME EXTENSION · CAPTURING GOOGLE MEET · BROWSER AUDIO</div>
+<div id="g2-grid" style="margin-top:16px;display:grid;grid-template-columns:1.2fr .8fr;gap:24px;align-items:stretch">
+<div id="g2-meet" class="card" style="padding:14px;background:#FFFDF7">
+<div class="mono" style="font-size:10px;display:flex;justify-content:space-between;align-items:center"><span>▦ meet.google.com/acme-discovery</span><span style="color:#A82A1A">● LIVE 00:14:22</span></div>
+<div style="margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:12px">
+<div class="tile tile-speaking" style="padding:18px;min-height:220px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px">
+<div class="avatar" style="background:#E8442E;color:#fff;position:absolute;top:22px;left:22px">SC</div>
+<div style="font-weight:800">Sarah Chen <span class="mono" style="font-size:10px;background:#0A5F50;color:#FFFDF7;border-radius:6px;padding:2px 8px;margin-left:6px">SPEAKING</span></div>
+<div class="mono" style="font-size:11px;color:#C9C5BE">Customer · ACME Corp</div>
+</div>
+<div class="tile" style="padding:18px;min-height:220px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px">
+<div class="avatar" style="background:#D9A21B;color:#131316;position:absolute;top:22px;left:22px">YO</div>
+<div style="font-weight:800">You</div>
+<div class="mono" style="font-size:11px;color:#C9C5BE">Rep · muted while listening</div>
+</div>
+</div>
+<div id="g2-caps" style="margin-top:12px;display:flex;flex-direction:column;gap:8px">
+<div class="cap-line" id="g2-cap1"><b>Sarah:</b> pricing works — <b>but we&rsquo;re also looking at Gong.</b></div>
+<div class="cap-line" id="g2-cap2" style="border-left-color:#E8442E"><b>You:</b> got it — what&rsquo;s driving that?</div>
+<div class="cap-line" id="g2-cap3" style="border-left-color:#D9A21B"><b>Gauge:</b> rival flagged → owners + quote saved ✓</div>
+</div>
+</div>
+<div id="g2-side" class="card" style="padding:16px;background:#131316;color:#F5F0E6;border-color:#131316;box-shadow:6px 6px 0 #0E7C6B">
+<div class="mono" style="font-size:10px;display:flex;justify-content:space-between"><span>🧩 GAUGE EXTENSION</span><span style="color:#4ade80">● RECORDING <span id="g2-tc">00:03</span></span></div>
+<div class="mono" style="margin-top:10px;font-size:11px;opacity:.7">SOURCE · BROWSER AUDIO (MEET CAPTIONS)</div>
+<div class="wave" id="g2-wave" style="margin-top:10px">
+<span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+</div>
+<div class="mono" style="margin-top:10px;font-size:11px;display:flex;flex-direction:column;gap:6px">
+<div><span class="chip" style="background:#0E7C6B;color:#fff;border-color:#0E7C6B">✓ NO BOT EVER JOINS</span></div>
+<div><span class="chip" style="background:#FFFDF7;color:#131316">no participant added</span></div>
+<div style="color:#C9C5BE">32 kbps · diarized · private beta</div>
+</div>
+<div class="caplog" id="g2-log" style="margin-top:12px">
+<div id="g2-log1">00:14:18 · diarized · Sarah Chen ✓</div>
+<div id="g2-log2">00:14:22 · <b style="color:#E8442E">RIVAL: Gong</b> flagged → Slack ✓</div>
+<div id="g2-log3">00:14:24 · summary + owners started …</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+<!-- F3 7.2-11.4 NOTES -->
+<section class="clip" data-start="7.2" data-duration="4.2" data-track-index="2" id="g3">
+<div id="g3-inner" style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:32px;padding:120px 72px 90px;align-items:center">
+<div>
+<div id="g3-kicker" class="mono kicker" style="color:#0A5C50">GAUGE DOES THE REST · NO ADMIN TAX</div>
+<h2 id="g3-h" style="font-size:62px;font-weight:900;margin-top:12px;line-height:1">Summary + owners<br><span class="serif" style="color:#0E7C6B">+ dates + draft.</span></h2>
+<div id="g3-list" class="mono" style="margin-top:16px;display:flex;flex-direction:column;gap:8px;font-size:12px">
+<div class="card" id="g3-li1" style="padding:10px 14px">✓ Clean summary <span style="color:#5B5750">→ 3 lines, not 30</span></div>
+<div class="card" id="g3-li2" style="padding:10px 14px">✓ Who does what by when <span style="color:#5B5750">→ owners + dates</span></div>
+<div class="card" id="g3-li3" style="padding:10px 14px">✓ Draft follow-up <span style="color:#5B5750">→ ready to send</span></div>
+</div>
+</div>
+<div id="g3-card" class="card" style="padding:16px">
+<div class="mono" style="font-size:10px;display:flex;justify-content:space-between"><span>DRAFT FOLLOW-UP — READY</span><span style="color:#0A5C50">● READY</span></div>
+<div style="margin-top:10px;display:flex;gap:10px;align-items:center"><div class="avatar" style="background:#0E7C6B;color:#fff;width:44px;height:44px;font-size:15px">MY</div><span style="font-size:14px">Consolidation one-pager + Thu review invite. <b>Owner: Maya · Due Thu.</b></span></div>
+<div class="mono" style="margin-top:12px;font-size:11px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="chip" style="background:#131316;color:#F5F0E6">→ 1-click CRM push</span><span class="chip" style="background:#FFFDF7">HubSpot · Salesforce</span></div>
+<div class="mono" id="g3-radar-row" style="margin-top:12px;font-size:11px;display:flex;gap:8px;align-items:center"><span id="g3-sweep" style="display:inline-block;width:22px;height:22px;border-radius:50%;border:3px solid #0E7C6B;border-top-color:#E8442E">◌</span><span style="opacity:.6">signal sweep · rivals watched live</span></div>
+</div>
+</div>
+</section>
+
+<!-- F4 11-15 SIGNAL + LOOP RESET -->
+<section class="clip" data-start="11" data-duration="4" data-track-index="3" id="g4">
+<div id="g4-inner" style="flex:1;display:grid;grid-template-columns:1.05fr .95fr;gap:32px;padding:120px 72px 90px;align-items:center">
+<div id="g4-left">
+<div id="g4-kicker" class="mono kicker" style="color:#A82A1A">THE SECOND A RIVAL IS NAMED</div>
+<h2 id="g4-h" style="font-size:56px;font-weight:900;margin-top:12px;line-height:1.02">Exact quote. Who said it.<br><span class="serif" style="color:#E8442E">When. In Slack.</span></h2>
+<div id="g4-slack" class="card" style="margin-top:16px;padding:14px 16px;display:flex;gap:12px;align-items:center;box-shadow:4px 4px 0 #0E7C6B">
+<div style="width:38px;height:38px;border-radius:8px;background:#4A154B;color:#fff;display:grid;place-items:center;font-weight:800;border:2px solid #131316;flex-shrink:0">#</div>
+<div><div style="font-weight:800;font-size:14px">#deal-room-acme · GAUGE APP · NOW</div><div class="mono" style="font-size:11px;color:#3F3D3A">&ldquo;we&rsquo;re also looking at <b>Gong</b>.&rdquo; — Sarah Chen, 00:14:22 · call link + owners</div></div>
+</div>
+</div>
+<div id="g4-cta" class="card" style="padding:22px;background:#FFFDF7;text-align:center">
+<div class="mono" style="display:flex;gap:8px;font-size:11px;justify-content:center"><span class="chip" style="background:#FFFDF7">PRIVATE BETA</span><span class="chip" style="background:#131316;color:#F5F0E6">300 FREE MIN</span></div>
+<div style="font-size:52px;font-weight:900;margin-top:12px;letter-spacing:-0.03em;line-height:1">Start free<br><span class="serif">300 min · $9 flat</span></div>
+<div style="margin-top:16px;display:flex;align-items:center;justify-content:center">
+<div style="display:flex;align-items:center;gap:12px;background:#C9361F;color:#fff;border:2px solid #131316;border-radius:999px;padding:12px 8px 12px 26px;font-weight:800;box-shadow:5px 5px 0 #131316">Start free <span style="width:38px;height:38px;background:#FFFDF7;border-radius:50%;display:grid;place-items:center;color:#C9361F">→</span></div>
+</div>
+<p class="mono" style="margin-top:12px;font-size:12px;color:#4A4A48">No bot ever joins · usegauge.vercel.app</p>
+</div>
+</div>
+</section>
+</div>
+<script>
+(function(){
+function tcAt(t){var s=Math.floor(t);return "0:"+String(s).padStart(2,"0");}
+function paint(t){
+var tc=document.getElementById("tc");if(tc){tc.textContent=tcAt(t);}
+var g=document.getElementById("g2-tc");if(g){var e=Math.min(7,Math.max(3,3+(t-2.6)));var mm=Math.floor(e/60);var ss=Math.floor(e%60);g.textContent="00:"+String(ss).padStart(2,"0");}
+}
+window.addEventListener("hf-seek",function(e){paint(e.detail.time);});
+paint(0);
+var tl=gsap.timeline({paused:true});
+tl.fromTo("#scrub",{scaleX:0,transformOrigin:"left center"},{scaleX:1,duration:15,ease:"none"},0);
+// F1 hook 0-3
+tl.fromTo("#g1-kicker",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.45},.15);
+tl.fromTo("#g1-h",{y:38,autoAlpha:0},{y:0,autoAlpha:1,duration:.8,ease:"expo.out"},.25);
+tl.fromTo("#g1-card",{y:22,autoAlpha:0},{y:0,autoAlpha:1,duration:.7,ease:"expo.out"},.7);
+tl.fromTo("#g1-row",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.5},.9);
+// F2 meet 2.6-7.6
+tl.fromTo("#g2-kicker",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},2.75);
+tl.fromTo("#g2-meet",{y:18,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:"expo.out"},2.9);
+tl.fromTo("#g2-side",{x:20,autoAlpha:0},{x:0,autoAlpha:1,duration:.55,ease:"expo.out"},3.05);
+tl.fromTo("#g2-cap1",{x:-14,autoAlpha:0},{x:0,autoAlpha:1,duration:.4},3.6);
+tl.fromTo("#g2-cap2",{x:-14,autoAlpha:0},{x:0,autoAlpha:1,duration:.4},4.4);
+tl.fromTo("#g2-cap3",{x:-14,autoAlpha:0},{x:0,autoAlpha:1,duration:.4},5.3);
+tl.fromTo("#g2-log1",{x:-14,autoAlpha:0},{x:0,autoAlpha:1,duration:.35},5.6);
+tl.fromTo("#g2-log2",{x:-14,autoAlpha:0},{x:0,autoAlpha:1,duration:.35},5.9);
+tl.fromTo("#g2-log3",{x:-14,autoAlpha:0},{x:0,autoAlpha:1,duration:.35},6.2);
+// waveform: 32 bars, full-loop oscillation ending where it starts (7.5s out + 7.5s back)
+var bars=document.querySelectorAll("#g2-wave span");
+for(var i=0;i<bars.length;i++){
+var ph=(i%8)/8;
+tl.fromTo(bars[i],{scaleY:.25},{scaleY:1,duration:7.5,ease:"sine.inOut"},ph);
+tl.to(bars[i],{scaleY:.25,duration:7.5,ease:"sine.inOut"},7.5+ph);
+}
+// F3 notes 7.2-11.4
+tl.fromTo("#g3-kicker",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},7.35);
+tl.fromTo("#g3-h",{y:26,autoAlpha:0},{y:0,autoAlpha:1,duration:.65,ease:"expo.out"},7.45);
+tl.fromTo("#g3-li1",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},7.8);
+tl.fromTo("#g3-li2",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},8.0);
+tl.fromTo("#g3-li3",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},8.2);
+tl.fromTo("#g3-card",{x:18,autoAlpha:0},{x:0,autoAlpha:1,duration:.6,ease:"expo.out"},8.1);
+tl.fromTo("#g3-sweep",{rotation:0},{rotation:360,duration:15,ease:"none"},0);
+// F4 signal 11-15 + loop reset 14.2-15
+tl.fromTo("#g4-kicker",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},11.15);
+tl.fromTo("#g4-h",{y:24,autoAlpha:0},{y:0,autoAlpha:1,duration:.65,ease:"expo.out"},11.25);
+tl.fromTo("#g4-slack",{y:14,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:"expo.out"},11.6);
+tl.fromTo("#g4-cta",{x:18,autoAlpha:0},{x:0,autoAlpha:1,duration:.6,ease:"expo.out"},11.8);
+// seamless loop: foreground out to bare bg+chrome (matches t=0 pre-entry state)
+tl.to("#g4-left",{autoAlpha:0,duration:.6},14.2);
+tl.to("#g4-cta",{autoAlpha:0,duration:.6},14.25);
+// REC blink: 5 deterministic 3s periods, ends bright (=starts bright)
+for(var k=0;k<5;k++){
+var b=k*3;
+tl.to("#rec-dot",{autoAlpha:.25,duration:.25},b+1.2);
+tl.to("#rec-dot",{autoAlpha:1,duration:.25},b+1.5);
+}
+window.__timelines=window.__timelines||{};
+window.__timelines["gauge-15s-loop"]=tl;
+})();
+</script>
+</body>
+</html>
