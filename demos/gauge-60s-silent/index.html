@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080" />
+<title>Gauge — 60 Seconds to Receipt | Silent Studio Film</title>
+<style>
+@font-face{font-family:'Geist';src:url('assets/Geist.woff2') format('woff2');font-weight:100 900;font-style:normal}
+@font-face{font-family:'Geist Mono';src:url('assets/GeistMono.woff2') format('woff2');font-weight:100 900;font-style:normal}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;background:#14092E;overflow:hidden}
+body{font-family:'Geist',system-ui,sans-serif;color:#fff}
+#root{position:relative;width:100%;height:100%;overflow:hidden;background:radial-gradient(ellipse at 30% 40%,#2A1560 0%,#14092E 55%,#0B0518 100%)}
+.mono{font-family:'Geist Mono',monospace}
+.clip{position:absolute;inset:0;display:flex;flex-direction:column}
+.grain{position:absolute;inset:0;opacity:.10;background-image:radial-gradient(rgba(255,255,255,.16) 1px,transparent 1px);background-size:3px 3px;pointer-events:none}
+.kicker{font-family:'Geist Mono',monospace;font-size:22px;font-weight:700;letter-spacing:.34em;color:#8FD8F2}
+.huge{font-weight:900;letter-spacing:-.03em;line-height:1.06}
+.filechip{display:inline-flex;align-items:center;gap:18px;background:#1E0F45;border:3px solid #22D3EE;border-radius:20px;padding:22px 36px;font-size:34px;font-weight:800;box-shadow:0 20px 60px rgba(34,211,238,.28)}
+.tline{height:30px;border-radius:8px;background:#2A1560}
+.tline.hot{background:#FFC24B}
+.bar{height:26px;border-radius:13px;background:#241248;overflow:hidden}
+.barfill{height:100%;border-radius:13px}
+.stamp{display:inline-block;background:#FFC24B;color:#14092E;padding:16px 38px;border-radius:12px;font-weight:900;letter-spacing:.04em;transform:rotate(-3deg)}
+.chip{display:inline-block;border-radius:999px;padding:16px 34px;font-family:'Geist Mono',monospace;font-size:26px;font-weight:700}
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="gauge-60s" data-width="1920" data-height="1080" data-duration="30">
+
+<!-- RING persists across beats 1-5 (separate clips, ring SVG re-rendered per scene for determinism) -->
+<!-- C1 0-5s FILE DROPS -->
+<section class="clip" data-start="0" data-duration="5" id="c1">
+<div id="c1-inner" style="flex:1;display:flex;align-items:center;padding:0 140px;gap:70px">
+<div id="c1-ringwrap" style="position:relative;width:460px;height:460px;flex:none">
+<svg id="c1-ring" width="460" height="460" viewBox="0 0 460 460">
+<circle cx="230" cy="230" r="200" fill="none" stroke="#241248" stroke-width="26"/>
+<circle id="c1-arc" cx="230" cy="230" r="200" fill="none" stroke="#22D3EE" stroke-width="26" stroke-linecap="round" stroke-dasharray="1256.6" stroke-dashoffset="0" transform="rotate(-90 230 230)"/>
+</svg>
+<div id="c1-time" class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:92px;font-weight:700">0:60</div>
+</div>
+<div>
+<div id="c1-kicker" class="kicker">ONE FILE IN</div>
+<div id="c1-h" class="huge" style="margin-top:16px;font-size:104px">ONE FILE.<br>SIXTY SECONDS.</div>
+<div id="c1-file" class="filechip" style="margin-top:34px">⬆ acme-discovery.mp3</div>
+</div>
+</div>
+</section>
+
+<!-- C2 5-11s TRANSCRIPT STREAMS -->
+<section class="clip" data-start="5" data-duration="6" id="c2">
+<div id="c2-inner" style="flex:1;display:flex;align-items:center;padding:0 140px;gap:70px">
+<div id="c2-ringwrap" style="position:relative;width:380px;height:380px;flex:none">
+<svg width="380" height="380" viewBox="0 0 380 380">
+<circle cx="190" cy="190" r="165" fill="none" stroke="#241248" stroke-width="22"/>
+<circle id="c2-arc" cx="190" cy="190" r="165" fill="none" stroke="#22D3EE" stroke-width="22" stroke-linecap="round" stroke-dasharray="1036.7" stroke-dashoffset="260" transform="rotate(-90 190 190)"/>
+</svg>
+<div id="c2-time" class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:76px;font-weight:700">0:48</div>
+</div>
+<div style="flex:1">
+<div id="c2-kicker" class="kicker">STEP 1 · TRANSCRIPT</div>
+<div id="c2-h" class="huge" style="margin-top:14px;font-size:88px">STREAMING IN</div>
+<div style="margin-top:30px;display:flex;flex-direction:column;gap:16px;width:760px">
+<div class="tline c2l" style="width:92%"></div>
+<div class="tline c2l" style="width:78%"></div>
+<div class="tline c2l hot" style="width:66%"></div>
+<div class="tline c2l" style="width:85%"></div>
+<div class="tline c2l" style="width:60%"></div>
+</div>
+<div id="c2-sub" class="mono" style="margin-top:26px;font-size:22px;color:#8FD8F2">WHO SAID WHAT · SPEAKER LABELED</div>
+</div>
+</div>
+</section>
+
+<!-- C3 11-17s SCORECARD RACE -->
+<section class="clip" data-start="11" data-duration="6" id="c3">
+<div id="c3-inner" style="flex:1;display:flex;align-items:center;padding:0 140px;gap:70px">
+<div id="c3-ringwrap" style="position:relative;width:380px;height:380px;flex:none">
+<svg width="380" height="380" viewBox="0 0 380 380">
+<circle cx="190" cy="190" r="165" fill="none" stroke="#241248" stroke-width="22"/>
+<circle id="c3-arc" cx="190" cy="190" r="165" fill="none" stroke="#22D3EE" stroke-width="22" stroke-linecap="round" stroke-dasharray="1036.7" stroke-dashoffset="520" transform="rotate(-90 190 190)"/>
+</svg>
+<div id="c3-time" class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:76px;font-weight:700">0:36</div>
+</div>
+<div style="flex:1">
+<div id="c3-kicker" class="kicker">STEP 2 · SCORECARD</div>
+<div id="c3-h" class="huge" style="margin-top:14px;font-size:88px">SCORED</div>
+<div style="margin-top:30px;display:flex;flex-direction:column;gap:22px;width:780px">
+<div><div class="mono" style="font-size:20px;color:#8FD8F2;margin-bottom:8px">BUDGET</div><div class="bar"><div class="barfill" id="c3-b1" style="width:82%;background:#22D3EE"></div></div></div>
+<div><div class="mono" style="font-size:20px;color:#8FD8F2;margin-bottom:8px">AUTHORITY</div><div class="bar"><div class="barfill" id="c3-b2" style="width:64%;background:#22D3EE"></div></div></div>
+<div><div class="mono" style="font-size:20px;color:#8FD8F2;margin-bottom:8px">CHAMPION</div><div class="bar"><div class="barfill" id="c3-b3" style="width:91%;background:#FFC24B"></div></div></div>
+</div>
+<div id="c3-sub" class="mono" style="margin-top:26px;font-size:22px;color:#8FD8F2">MEDDIC + BANT · EVERY CALL</div>
+</div>
+</div>
+</section>
+
+<!-- C4 17-23s CRM PUSH -->
+<section class="clip" data-start="17" data-duration="6" id="c4">
+<div id="c4-inner" style="flex:1;display:flex;align-items:center;padding:0 140px;gap:70px">
+<div id="c4-ringwrap" style="position:relative;width:380px;height:380px;flex:none">
+<svg width="380" height="380" viewBox="0 0 380 380">
+<circle cx="190" cy="190" r="165" fill="none" stroke="#241248" stroke-width="22"/>
+<circle id="c4-arc" cx="190" cy="190" r="165" fill="none" stroke="#22D3EE" stroke-width="22" stroke-linecap="round" stroke-dasharray="1036.7" stroke-dashoffset="780" transform="rotate(-90 190 190)"/>
+</svg>
+<div id="c4-time" class="mono" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:76px;font-weight:700">0:18</div>
+</div>
+<div style="flex:1">
+<div id="c4-kicker" class="kicker">STEP 3 · PUSH</div>
+<div id="c4-h" class="huge" style="margin-top:14px;font-size:88px">IN YOUR CRM</div>
+<div id="c4-row" style="margin-top:34px;display:flex;align-items:center;gap:24px">
+<span class="chip" style="background:#1E0F45;border:2px solid #22D3EE;color:#fff">GAUGE RECORD ✓</span>
+<span style="font-size:52px;color:#FFC24B;font-weight:900">→</span>
+<span class="chip" style="background:#FF5A2E;color:#fff">HUBSPOT · SALESFORCE · PRO</span>
+</div>
+<div id="c4-sub" class="mono" style="margin-top:26px;font-size:22px;color:#8FD8F2">BEFORE THE NEXT CALL STARTS</div>
+</div>
+</div>
+</section>
+
+<!-- C5 23-26s DONE -->
+<section class="clip" data-start="23" data-duration="3" id="c5">
+<div id="c5-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+<div id="c5-time" class="mono" style="font-size:150px;font-weight:700">0:00</div>
+<div id="c5-stamp" class="stamp" style="margin-top:30px;font-size:52px">DONE IN 60 — NOT 6 HOURS</div>
+</div>
+</section>
+
+<!-- C6 26-30s LOGO -->
+<section class="clip" data-start="26" data-duration="4" id="c6">
+<div id="c6-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+<img id="c6-logo" src="assets/gauge-logo.png" alt="Gauge" style="width:210px;height:210px;object-fit:contain" />
+<div id="c6-name" class="huge" style="margin-top:18px;font-size:92px">GAUGE</div>
+<div id="c6-tag" style="margin-top:10px;font-size:42px;font-weight:700">Start free. 300 minutes, no card.</div>
+<div id="c6-cta" class="mono" style="margin-top:14px;font-size:22px;color:#8FD8F2">usegauge.vercel.app/demo</div>
+</div>
+</section>
+
+<div class="grain"></div>
+</div>
+<script src="assets/gsap.min.js"></script>
+<script>
+const tl = gsap.timeline({ paused: true });
+// C1: ring drains 0:60 -> 0:48 across the film via per-scene static arcs + animated headline
+tl.fromTo("#c1-kicker",{y:14,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},.2);
+tl.fromTo("#c1-h",{y:28,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:"expo.out"},.35);
+tl.fromTo("#c1-file",{y:34,scale:.9,autoAlpha:0},{y:0,scale:1,autoAlpha:1,duration:.5,ease:"back.out(1.4)"},1.1);
+tl.fromTo("#c1-arc",{strokeDashoffset:0},{strokeDashoffset:251,duration:4.4,ease:"none"},.3);
+tl.to("#c1-inner",{autoAlpha:0,duration:.25},4.75); tl.set("#c1-inner",{autoAlpha:0},5);
+// C2 transcript streams
+tl.fromTo("#c2-kicker",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},5.2);
+tl.fromTo("#c2-h",{y:24,autoAlpha:0},{y:0,autoAlpha:1,duration:.5,ease:"expo.out"},5.35);
+tl.fromTo(".c2l",{x:-26,autoAlpha:0},{x:0,autoAlpha:1,duration:.4,stagger:.35,ease:"power2.out"},5.9);
+tl.fromTo("#c2-sub",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},8.2);
+tl.fromTo("#c2-arc",{strokeDashoffset:260},{strokeDashoffset:511,duration:5.4,ease:"none"},5.3);
+tl.to("#c2-inner",{autoAlpha:0,duration:.25},10.75); tl.set("#c2-inner",{autoAlpha:0},11);
+// C3 scorecard race
+tl.fromTo("#c3-kicker",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},11.2);
+tl.fromTo("#c3-h",{y:24,autoAlpha:0},{y:0,autoAlpha:1,duration:.5,ease:"expo.out"},11.35);
+tl.fromTo("#c3-b1",{scaleX:0,transformOrigin:"left center"},{scaleX:1,duration:.8,ease:"power2.out"},11.9);
+tl.fromTo("#c3-b2",{scaleX:0,transformOrigin:"left center"},{scaleX:1,duration:.8,ease:"power2.out"},12.5);
+tl.fromTo("#c3-b3",{scaleX:0,transformOrigin:"left center"},{scaleX:1,duration:.8,ease:"power2.out"},13.1);
+tl.fromTo("#c3-sub",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},13.9);
+tl.fromTo("#c3-arc",{strokeDashoffset:520},{strokeDashoffset:771,duration:5.4,ease:"none"},11.3);
+tl.to("#c3-inner",{autoAlpha:0,duration:.25},16.75); tl.set("#c3-inner",{autoAlpha:0},17);
+// C4 CRM push
+tl.fromTo("#c4-kicker",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},17.2);
+tl.fromTo("#c4-h",{y:24,autoAlpha:0},{y:0,autoAlpha:1,duration:.5,ease:"expo.out"},17.35);
+tl.fromTo("#c4-row",{x:-24,autoAlpha:0},{x:0,autoAlpha:1,duration:.5,ease:"expo.out"},18.1);
+tl.fromTo("#c4-sub",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},18.8);
+tl.fromTo("#c4-arc",{strokeDashoffset:780},{strokeDashoffset:1031,duration:5.4,ease:"none"},17.3);
+tl.to("#c4-inner",{autoAlpha:0,duration:.25},22.75); tl.set("#c4-inner",{autoAlpha:0},23);
+// C5 DONE
+tl.fromTo("#c5-time",{scale:.85,autoAlpha:0},{scale:1,autoAlpha:1,duration:.4,ease:"back.out(1.5)"},23.1);
+tl.fromTo("#c5-stamp",{scale:1.6,autoAlpha:0},{scale:1,autoAlpha:1,duration:.45,ease:"power4.out"},23.5);
+tl.to("#c5-inner",{autoAlpha:0,duration:.25},25.75); tl.set("#c5-inner",{autoAlpha:0},26);
+// C6 logo
+tl.fromTo("#c6-logo",{scale:.7,autoAlpha:0},{scale:1,autoAlpha:1,duration:.5,ease:"back.out(1.4)"},26.2);
+tl.fromTo("#c6-name",{y:18,autoAlpha:0},{y:0,autoAlpha:1,duration:.45,ease:"expo.out"},26.45);
+tl.fromTo("#c6-tag",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},26.7);
+tl.fromTo("#c6-cta",{y:10,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},26.9);
+window.__timelines = window.__timelines || {};
+window.__timelines["gauge-60s"] = tl;
+</script>
+</body>
+</html>

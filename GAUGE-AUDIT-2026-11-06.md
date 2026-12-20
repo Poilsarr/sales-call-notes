@@ -338,3 +338,15 @@ Owner: flat cards read amateur; wanted industry-grade graphics, 3D animation, co
 - **Determinism fixes required by the checker:** three.js rAF references neutralized in vendored copies (yield-fallback → sync resolve; token renamed) and the GSAP ticker probe stubbed — rendering is seek-driven, output unaffected. Final `hyperframes check` ok:true (0 errors).
 - **Renders:** `gauge-aftercall-3d-music.mp4` (30.0s, 1920×1080, 15.4MB, −16.05 LUFS) + `gauge-aftercall-3d-silent.mp4` (14.8MB). Frames eyeballed at 3/16/27s: ribbon/orbs/radar/floor depth legible behind type, logo end-card holds.
 - Note: 3D renders are ~5× the file size of the flat cut (15MB vs 3MB) — fine for social/LinkedIn upload, too heavy to swap into the hero without recompression; website remains on the original video regardless.
+
+---
+
+## 22. "60 Seconds to Receipt" — all-new 30s silent film v4 — 2026-12-20
+
+Owner: stop copying previous ideas — new script, animations, graphics, plan, everything. Built Concept D from the v3 brainstorm as a genuinely different film language:
+
+- **New concept:** a 60-second countdown race. One file drops in at 0:60; a giant SVG ring drains across five beats while the file transforms (streaming transcript → racing MEDDIC/BANT bars → CRM push chip) and slams DONE at 0:00. Speed shown, not claimed. No quote/alert/pricing-strike repeats, no VO, no website change (prod verified `d2794c9`, original hero intact).
+- **New animation/graphics system:** persistent ring hero object (four SVG arc stages, stroke-dashoffset drains), chip morphs, staggered transcript line streams, bar races, stamp slam; deep violet/indigo radial ground with cyan `#22D3EE` accents + gold DONE; Geist/Geist Mono; ≥44px type rules kept.
+- **Validation:** `hyperframes check` ok:true (0 errors) → renders ffprobe-verified (1920×1080, 30.0s; music −16.05 LUFS / −11.67 TP; 3.9MB — lighter than the 3D cut) → frames eyeballed at 2/8/14/20/24/28s (ring drain, stream, bars, DONE implied at 24s, logo lockup).
+- **Honesty:** "60 seconds" is the film's countdown device (demo render); CRM beat Pro-labeled on screen; captions in `docs/marketing/VIDEO-V4-SCRIPT.md` carry demo labels.
+- **Deliverables:** `docs/marketing/video-vo/gauge-60s-music.mp4` + `gauge-60s-silent.mp4`. Owner pick pending.
