@@ -37,6 +37,31 @@ kickers. Ring is the hero object, centered-left; text right-aligned.
 sync are Pro (labeled on screen beat 4). "60 seconds" is the film's
 countdown device (demo render), not a latency guarantee — captions say so.
 
+## Voiceover script (added 2026-12-20 per owner request)
+
+**Style:** calm, confident male voice (mid-40s, radio-adjacent warmth, no hype).
+Pace: ~130 wpm with natural pauses. Bold = emphasis. (pause) = beat breath.
+
+| # | Time | Line |
+|---|------|------|
+| 1 | 0–5s | One file. Sixty seconds. (pause) Drop in a call recording. |
+| 2 | 5–11s | Transcript **streaming** — who said what, **speaker by speaker**. |
+| 3 | 11–17s | **Scored** against MEDDIC and BANT. **Automatically.** |
+| 4 | 17–23s | And pushed straight into your **CRM** — before your next call starts. |
+| 5 | 23–26s | Done in sixty. **Not six hours.** |
+| 6 | 26–30s | Gauge. Start free — **three hundred minutes, no card.** |
+
+**Full script (48 words, read verbatim):**
+> One file. Sixty seconds. Drop in a call recording. Transcript streaming — who said what, speaker by speaker. Scored against MEDDIC and BANT. Automatically. And pushed straight into your CRM — before your next call starts. Done in sixty. Not six hours. Gauge. Start free — three hundred minutes, no card.
+
+**Pronunciation:** MEDDIC = "MED-dik" · BANT = as written · CRM = letters "C-R-M" ·
+Gauge = "gayj" (rhymes with "page").
+
+**Recording specs:** quiet room, mic ~15–20cm, one clean take per line above
+(slate each take "60s line 1…6"); WAV 48kHz preferred. Production will sync
+to beats, duck music −7dB, normalize −16 LUFS / −1.5 TP (house spec).
+AI sample alternative: macOS `say` (Daniel) or Kokoro `am_michael` — say the word and I'll render + mux it.
+
 ## Captions
 
 **LinkedIn:**
