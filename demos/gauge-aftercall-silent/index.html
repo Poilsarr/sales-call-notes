@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080" />
+<title>Gauge — The Call After the Call | Silent Studio Film</title>
+<style>
+@font-face{font-family:'Geist';src:url('assets/Geist.woff2') format('woff2');font-weight:100 900;font-style:normal}
+@font-face{font-family:'Geist Mono';src:url('assets/GeistMono.woff2') format('woff2');font-weight:100 900;font-style:normal}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;background:#0B1026;overflow:hidden}
+body{font-family:'Geist',system-ui,sans-serif;color:#fff}
+#root{position:relative;width:100%;height:100%;overflow:hidden;background:#0B1026}
+.mono{font-family:'Geist Mono',monospace}
+.clip{position:absolute;inset:0;display:flex;flex-direction:column}
+.grain{position:absolute;inset:0;opacity:.10;background-image:radial-gradient(rgba(255,255,255,.16) 1px,transparent 1px);background-size:3px 3px;pointer-events:none}
+.kicker{font-family:'Geist Mono',monospace;font-size:22px;font-weight:700;letter-spacing:.34em;color:#9AA3C7}
+.huge{font-weight:900;letter-spacing:-.03em;line-height:1.08}
+.pill{display:inline-flex;align-items:center;gap:16px;border:3px solid #2A335E;border-radius:999px;padding:20px 40px;font-size:36px;font-weight:800}
+.dot{width:18px;height:18px;border-radius:50%;background:#FF5A2E}
+.silencebar{width:900px;height:10px;border-radius:5px;background:#1B2347;overflow:hidden}
+.silencefill{height:100%;background:#FFC24B;border-radius:5px}
+.placeholder{border:3px dashed #2A335E;border-radius:24px;padding:30px 36px;width:1180px;display:flex;align-items:center;gap:22px}
+.phline{height:26px;border-radius:6px;background:#1B2347}
+.card{background:#141B3D;border:3px solid #FFC24B;border-radius:24px;padding:30px 36px;width:1180px;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.chip{display:inline-block;border-radius:999px;padding:10px 22px;font-family:'Geist Mono',monospace;font-size:22px;font-weight:700}
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="gauge-aftercall" data-width="1920" data-height="1080" data-duration="30">
+
+<!-- A1 0-6s CALL ENDED -->
+<section class="clip" data-start="0" data-duration="6" id="a1">
+<div id="a1-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+<div id="a1-pill" class="pill"><span class="dot"></span><span>CALL ENDED</span></div>
+<div id="a1-h" class="huge" style="margin-top:44px;font-size:132px;text-align:center">THE WORK<br>HASN’T</div>
+<div class="silencebar" style="margin-top:44px"><div class="silencefill" id="a1-bar"></div></div>
+<div id="a1-sub" class="mono" style="margin-top:20px;font-size:22px;color:#9AA3C7">SILENCE AFTER EVERY CALL</div>
+</div>
+</section>
+
+<!-- A2 6-12s EMPTY QUEUE -->
+<section class="clip" data-start="6" data-duration="6" id="a2">
+<div id="a2-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+<div id="a2-h" class="huge" style="font-size:100px;text-align:center">WHO OWNS<br>THE FOLLOW-UP?</div>
+<div style="margin-top:44px;display:flex;flex-direction:column;gap:20px">
+<div class="placeholder" id="a2-p1"><span class="mono" style="font-size:22px;color:#9AA3C7">01</span><div class="phline" style="width:520px"></div></div>
+<div class="placeholder" id="a2-p2"><span class="mono" style="font-size:22px;color:#9AA3C7">02</span><div class="phline" style="width:420px"></div></div>
+<div class="placeholder" id="a2-p3"><span class="mono" style="font-size:22px;color:#9AA3C7">03</span><div class="phline" style="width:470px"></div></div>
+</div>
+<div id="a2-sub" class="mono" style="margin-top:34px;font-size:22px;color:#9AA3C7">THREE THINGS NOBODY WROTE DOWN</div>
+</div>
+</section>
+
+<!-- A3 12-20s FILLED -->
+<section class="clip" data-start="12" data-duration="8" id="a3">
+<div id="a3-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+<div id="a3-h" class="huge" style="font-size:88px;text-align:center">SUMMARY · OWNERS · DRAFT<br><span style="color:#FFC24B">— DONE</span></div>
+<div style="margin-top:40px;display:flex;flex-direction:column;gap:20px">
+<div class="card" id="a3-c1" style="display:flex;align-items:center;gap:22px">
+<span class="mono" style="font-size:22px;color:#FFC24B;font-weight:700">01</span>
+<div><div style="font-size:38px;font-weight:800">3-line summary</div><div class="mono" style="font-size:20px;color:#9AA3C7;margin-top:4px">DECISION + NEXT STEP, NOT 30 LINES</div></div>
+</div>
+<div class="card" id="a3-c2" style="display:flex;align-items:center;gap:22px">
+<span class="mono" style="font-size:22px;color:#FFC24B;font-weight:700">02</span>
+<div><div style="font-size:38px;font-weight:800">Maya — send recap · Thu</div><div class="mono" style="font-size:20px;color:#9AA3C7;margin-top:4px">OWNER + DATE ON EVERY ACTION ITEM</div></div>
+</div>
+<div class="card" id="a3-c3" style="display:flex;align-items:center;gap:22px">
+<span class="mono" style="font-size:22px;color:#FFC24B;font-weight:700">03</span>
+<div><div style="font-size:38px;font-weight:800">Draft follow-up, ready</div><div class="mono" style="font-size:20px;color:#9AA3C7;margin-top:4px">ONE-CLICK TO SEND</div></div>
+</div>
+</div>
+</div>
+</section>
+
+<!-- A4 20-25s CRM PUSH -->
+<section class="clip" data-start="20" data-duration="5" id="a4">
+<div id="a4-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+<div id="a4-h" class="huge" style="font-size:108px;text-align:center">IN YOUR CRM</div>
+<div id="a4-sub" style="margin-top:16px;font-size:48px;font-weight:700;color:#fff">before the next call starts</div>
+<div id="a4-row" style="margin-top:44px;display:flex;align-items:center;gap:28px">
+<span class="chip" style="background:#141B3D;color:#fff;border:2px solid #2A335E">GAUGE RECORD ✓</span>
+<span style="font-size:52px;color:#FFC24B;font-weight:900">→</span>
+<span class="chip" style="background:#FF5A2E;color:#fff">HUBSPOT · SALESFORCE · PRO</span>
+</div>
+<div id="a4-note" class="mono" style="margin-top:30px;font-size:22px;color:#9AA3C7">CRM SYNC IS ON PRO — $9/MO FLAT</div>
+</div>
+</section>
+
+<!-- A5 25-30s LOGO -->
+<section class="clip" data-start="25" data-duration="5" id="a5">
+<div id="a5-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+<img id="a5-logo" src="assets/gauge-logo.png" alt="Gauge" style="width:210px;height:210px;object-fit:contain" />
+<div id="a5-name" class="huge" style="margin-top:18px;font-size:92px">GAUGE</div>
+<div id="a5-tag" style="margin-top:10px;font-size:42px;font-weight:700">Start free. 300 minutes, no card.</div>
+<div id="a5-cta" class="mono" style="margin-top:14px;font-size:22px;color:#9AA3C7">usegauge.vercel.app/demo</div>
+</div>
+</section>
+
+<div class="grain"></div>
+</div>
+<script src="assets/gsap.min.js"></script>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#a1-pill",{y:16,autoAlpha:0},{y:0,autoAlpha:1,duration:.45,ease:"expo.out"},.2);
+tl.fromTo("#a1-h",{y:32,autoAlpha:0},{y:0,autoAlpha:1,duration:.6,ease:"expo.out"},.45);
+tl.fromTo("#a1-bar",{scaleX:1,transformOrigin:"left center"},{scaleX:0,duration:3.2,ease:"none"},.8);
+tl.fromTo("#a1-sub",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},1.0);
+tl.to("#a1-inner",{autoAlpha:0,duration:.3},5.7); tl.set("#a1-inner",{autoAlpha:0},6);
+tl.fromTo("#a2-h",{y:28,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:"expo.out"},6.2);
+tl.fromTo("#a2-p1",{y:18,autoAlpha:0},{y:0,autoAlpha:1,duration:.45,ease:"expo.out"},6.7);
+tl.fromTo("#a2-p2",{y:18,autoAlpha:0},{y:0,autoAlpha:1,duration:.45,ease:"expo.out"},7.1);
+tl.fromTo("#a2-p3",{y:18,autoAlpha:0},{y:0,autoAlpha:1,duration:.45,ease:"expo.out"},7.5);
+tl.fromTo("#a2-sub",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},8.0);
+tl.to("#a2-inner",{autoAlpha:0,duration:.3},11.7); tl.set("#a2-inner",{autoAlpha:0},12);
+tl.fromTo("#a3-h",{y:26,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:"expo.out"},12.2);
+tl.fromTo("#a3-c1",{y:22,autoAlpha:0},{y:0,autoAlpha:1,duration:.5,ease:"expo.out"},12.9);
+tl.fromTo("#a3-c2",{y:22,autoAlpha:0},{y:0,autoAlpha:1,duration:.5,ease:"expo.out"},13.6);
+tl.fromTo("#a3-c3",{y:22,autoAlpha:0},{y:0,autoAlpha:1,duration:.5,ease:"expo.out"},14.3);
+tl.to("#a3-inner",{autoAlpha:0,duration:.3},19.7); tl.set("#a3-inner",{autoAlpha:0},20);
+tl.fromTo("#a4-h",{y:28,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:"expo.out"},20.2);
+tl.fromTo("#a4-sub",{y:16,autoAlpha:0},{y:0,autoAlpha:1,duration:.45,ease:"expo.out"},20.7);
+tl.fromTo("#a4-row",{x:-24,autoAlpha:0},{x:0,autoAlpha:1,duration:.5,ease:"expo.out"},21.2);
+tl.fromTo("#a4-note",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},21.8);
+tl.to("#a4-inner",{autoAlpha:0,duration:.3},24.7); tl.set("#a4-inner",{autoAlpha:0},25);
+tl.fromTo("#a5-logo",{scale:.7,autoAlpha:0},{scale:1,autoAlpha:1,duration:.5,ease:"back.out(1.4)"},25.2);
+tl.fromTo("#a5-name",{y:18,autoAlpha:0},{y:0,autoAlpha:1,duration:.45,ease:"expo.out"},25.45);
+tl.fromTo("#a5-tag",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},25.7);
+tl.fromTo("#a5-cta",{y:10,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},25.85);
+window.__timelines = window.__timelines || {};
+window.__timelines["gauge-aftercall"] = tl;
+</script>
+</body>
+</html>

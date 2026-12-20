@@ -315,3 +315,14 @@ Owner feedback on the 14:22 Line cut: new content, zoom in, eye-strain too high,
 - **Validation:** `hyperframes check` ok:true (0 errors, 0 contrast errors) → render → ffprobe 1920×1080, 25.0s, 4.2MB → frames eyeballed at 2/7/12/17/21/24s (logo end-card verified white-on-navy). Music bed generated (sine pulse + pink noise), −16 LUFS.
 - **Website integration:** `public/videos/gauge-zoom-25s.mp4` + `gauge-zoom-poster.jpg` (logo frame) + `gauge-zoom-captions.vtt` (5 cues). `src/components/hero-scrubbable-video.tsx` defaults repointed (video/poster/captions/duration 25s/5 scrub lines: hook 00:00, quote 00:07, Slack 00:12, notes 00:17, logo 00:24); `NEXT_PUBLIC_DEMO_VIDEO_URL` override unchanged. `src/test/hero-scrubbable-video.test.tsx` updated (duration 25, 5 lines, film_play duration_s 25) — **9/9 pass; full suite 1597/1597 green** (first fully-green full run — proof-openai freshness holds on the Dec-18 rotation proof); `tsc` 0; `next build` exit 0.
 - **Rollback:** reverting the wiring commit restores the 15s loop hero instantly (old assets untouched in `public/videos/`).
+
+---
+
+## 20. "The Call After the Call" 30s silent film v3 — 2026-12-20
+
+Owner rejected repeats (same Gong-quote/Slack arc ×4) and the website hero swap (reverted in `2d35d0a`; prod verified back on the original 15s loop). Brainstormed 6 new angles (`docs/marketing/VIDEO-V3-BRAINSTORM.md`); owner picked the recommended Concept A.
+
+- **New script (locked):** `docs/marketing/VIDEO-V3-SCRIPT.md` — CALL ENDED / THE WORK HASN'T → WHO OWNS THE FOLLOW-UP? (dashed placeholders) → SUMMARY · OWNERS · DRAFT — DONE (filled cards) → IN YOUR CRM before the next call (Pro-labeled push rail) → real Gauge logo lockup. Zero competitor-quote reuse, zero pricing strike, zero VO.
+- **Build:** `demos/gauge-aftercall-silent/` — new navy/gold/vermilion templates (status pill + silence drain, placeholder queue, filled cards, CRM push rail), Geist local fonts, nothing under 44px except high-contrast mono kickers, white-variant real logo end card.
+- **Validation:** `hyperframes check` ok:true (0 errors, 0 contrast errors) → renders ffprobe-verified (1920×1080, 30.0s; music −16.05 LUFS) → frames eyeballed at 3/9/16/22/27s (hook, queue, filled cards, CRM, logo all legible).
+- **Deliverables:** `docs/marketing/video-vo/gauge-aftercall-music.mp4` (3.6MB) + `gauge-aftercall-silent.mp4` (3.0MB). Website untouched (prod `2d35d0a`, original hero). Owner pick pending before any publish.
