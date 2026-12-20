@@ -5,20 +5,17 @@ import { Play, VolumeX, Volume2 } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
 
 export const HERO_SCRUBBABLE_VIDEO_SRC =
-  process.env.NEXT_PUBLIC_DEMO_VIDEO_URL || "/videos/gauge-zoom-25s.mp4";
+  process.env.NEXT_PUBLIC_DEMO_VIDEO_URL || "/videos/gauge-hero-15s-loop.mp4";
 export const HERO_SCRUBBABLE_POSTER_SRC =
   process.env.NEXT_PUBLIC_DEMO_POSTER_URL ||
-  "/videos/gauge-zoom-poster.jpg";
-const CAPTIONS_SRC = "/videos/gauge-zoom-captions.vtt";
+  "/videos/gauge-hero-15s-poster.jpg";
+const CAPTIONS_SRC = "/videos/gauge-hero-15s-captions.vtt";
 
 export const HERO_SCRUBBABLE_FILM_SLUG = "hero-scrubbable";
-// Container truth: 25s silent studio film "Zoom" (see
-// docs/marketing/VIDEO-ZOOM-SCRIPT.md): transcript-wall zoom → quote
-// punch-in → Slack alert → summary/owners/scorecard → $9 flat → Gauge
-// logo lockup. Matches the 5-cue VTT spanning 00:00–00:25 and the
-// gauge-zoom-25s.mp4 container. NOT a seamless loop (ends on logo);
-// the <video loop> attribute still cycles it in the hero.
-export const HERO_SCRUBBABLE_DURATION_S = 25;
+// Container truth: 15s seamless loop (hook / Meet capture / notes / Slack
+// signal). Matches the 4-cue VTT spanning 00:00–00:15 and the
+// gauge-hero-15s-loop.mp4 container. t=15 matches t=0 for flawless looping.
+export const HERO_SCRUBBABLE_DURATION_S = 15;
 
 const ACCENT = "#F26522";
 
@@ -40,39 +37,32 @@ interface ScrubLine {
  */
 export const HERO_SCRUBBABLE_LINES: ScrubLine[] = [
   {
-    seekS: 2,
-    stamp: "00:00",
-    aria: "hook at 0 seconds",
-    speaker: "Gauge",
-    text: "One line changes the deal.",
+    seekS: 1.5,
+    stamp: "00:01",
+    aria: "hook at 1 second",
+    speaker: "Customer",
+    text: "We're also looking at Gong — the line nobody wrote down.",
   },
   {
-    seekS: 7,
-    stamp: "00:07",
-    aria: "quote at 7 seconds",
-    speaker: "Customer",
-    text: "We're also looking at Gong — said once, fourteen minutes in.",
+    seekS: 4.5,
+    stamp: "00:04",
+    aria: "Meet capture at 4 seconds",
+    speaker: "Gauge",
+    text: "Chrome extension captures Meet — browser audio, no bot ever joins.",
+  },
+  {
+    seekS: 8.5,
+    stamp: "00:08",
+    aria: "notes at 8 seconds",
+    speaker: "Gauge",
+    text: "A clean summary, who does what by when, and a draft follow-up.",
   },
   {
     seekS: 12,
     stamp: "00:12",
     aria: "Slack alert at 12 seconds",
     speaker: "Slack",
-    text: "In Slack before your follow-up lands: exact quote, speaker, timestamp.",
-  },
-  {
-    seekS: 17,
-    stamp: "00:17",
-    aria: "notes at 17 seconds",
-    speaker: "Gauge",
-    text: "Summary, owners + dates, and the MEDDIC/BANT scorecard.",
-  },
-  {
-    seekS: 24,
-    stamp: "00:24",
-    aria: "logo at 24 seconds",
-    speaker: "Gauge",
-    text: "Gauge — Know the moment. Start free: 300 minutes, no card.",
+    text: "Rival named → exact quote, speaker, and call link ping #deal-room-acme.",
   },
 ];
 
@@ -171,9 +161,8 @@ export function HeroScrubbableVideo() {
       className="relative h-full min-h-[440px] lg:min-h-[600px] doppel-outer overflow-hidden hero-plane-enter"
     >
       <p id="hero-video-caption" className="sr-only">
-        25-second silent studio film with captions: one line changes the deal,
-        the Gong quote, the Slack alert, summary/scorecard, $9 flat pricing,
-        Gauge logo.
+        15-second Meet-capture loop with captions: hook, extension capture, notes,
+        Slack alert.
       </p>
       {/* Chapter chips overlay — top-left, drive the same seek() as the scrub list */}
       <div className="absolute top-3 left-3 z-10 flex flex-wrap gap-1.5">
@@ -194,7 +183,7 @@ export function HeroScrubbableVideo() {
           <button
             type="button"
             onClick={handleActivate}
-            aria-label="Play competitor-alert film — 25 seconds, sound off"
+            aria-label="Play Meet-capture loop — 15 seconds, sound off"
             aria-describedby="hero-video-caption"
             className="group absolute inset-0 block w-full h-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522] focus-visible:ring-offset-2 focus-visible:ring-offset-white"
           >
@@ -238,7 +227,7 @@ export function HeroScrubbableVideo() {
 
             <span className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-white bg-black/75 backdrop-blur-sm border border-white/20 rounded-full px-3 py-1.5">
-                Zoom film — 0:25, sound off
+                Meet capture — 0:15 loop, sound off
               </span>
               <span className="shrink-0 w-11 h-11 rounded-full bg-black/70 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white">
                 <VolumeX size={16} aria-hidden />
@@ -257,7 +246,7 @@ export function HeroScrubbableVideo() {
               poster={HERO_SCRUBBABLE_POSTER_SRC}
               className="absolute inset-0 w-full h-full object-contain bg-[#131316]"
               controls={controls}
-              aria-label="Zoom film — 25 seconds"
+              aria-label="Meet-capture loop — 15 seconds"
               aria-describedby="hero-video-caption"
             >
               <source src={HERO_SCRUBBABLE_VIDEO_SRC} type="video/mp4" />
@@ -273,7 +262,7 @@ export function HeroScrubbableVideo() {
             {muted && (
               <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-white bg-black/75 backdrop-blur-sm border border-white/20 rounded-full px-3 py-1.5">
-                  Zoom film — 0:25, sound off
+                  Meet capture — 0:15 loop, sound off
                 </span>
                 <button
                   type="button"
