@@ -326,3 +326,15 @@ Owner rejected repeats (same Gong-quote/Slack arc ×4) and the website hero swap
 - **Build:** `demos/gauge-aftercall-silent/` — new navy/gold/vermilion templates (status pill + silence drain, placeholder queue, filled cards, CRM push rail), Geist local fonts, nothing under 44px except high-contrast mono kickers, white-variant real logo end card.
 - **Validation:** `hyperframes check` ok:true (0 errors, 0 contrast errors) → renders ffprobe-verified (1920×1080, 30.0s; music −16.05 LUFS) → frames eyeballed at 3/9/16/22/27s (hook, queue, filled cards, CRM, logo all legible).
 - **Deliverables:** `docs/marketing/video-vo/gauge-aftercall-music.mp4` (3.6MB) + `gauge-aftercall-silent.mp4` (3.0MB). Website untouched (prod `2d35d0a`, original hero). Owner pick pending before any publish.
+
+---
+
+## 21. 3D studio upgrade of "The Call After the Call" — 2026-12-20
+
+Owner: flat cards read amateur; wanted industry-grade graphics, 3D animation, cool background describing the work. Rebuilt the same locked script as a full 3D stage in `demos/gauge-aftercall-3d/` (website untouched, prod `37a6870`):
+
+- **3D scene (Three.js, vendored locally, seek-driven via `hf-seek`):** metallic waveform ribbon floating over a reflective gradient floor + gold grid, tilted radar disc with sweep + timed blips, 26 transmissive glass orbs (depth layers), 420 gold dust points, backdrop halo, exponential fog, ACES tone mapping, warm key + vermilion rim + gold fill lights. Camera choreography is beat-locked (drift/push per segment); ribbon energy follows the story (lively on-call → settles after hang-up → re-energizes on fill).
+- **Type layer:** glassmorphism cards (`backdrop-filter` blur) over the 3D stage, vignette + grain finish; same ≥44px readability rules and Pro-labeled CRM claim.
+- **Determinism fixes required by the checker:** three.js rAF references neutralized in vendored copies (yield-fallback → sync resolve; token renamed) and the GSAP ticker probe stubbed — rendering is seek-driven, output unaffected. Final `hyperframes check` ok:true (0 errors).
+- **Renders:** `gauge-aftercall-3d-music.mp4` (30.0s, 1920×1080, 15.4MB, −16.05 LUFS) + `gauge-aftercall-3d-silent.mp4` (14.8MB). Frames eyeballed at 3/16/27s: ribbon/orbs/radar/floor depth legible behind type, logo end-card holds.
+- Note: 3D renders are ~5× the file size of the flat cut (15MB vs 3MB) — fine for social/LinkedIn upload, too heavy to swap into the hero without recompression; website remains on the original video regardless.

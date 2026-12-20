@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080" />
+<title>Gauge — The Call After the Call · 3D Studio Film</title>
+<style>
+@font-face{font-family:'Geist';src:url('assets/Geist.woff2') format('woff2');font-weight:100 900;font-style:normal}
+@font-face{font-family:'Geist Mono';src:url('assets/GeistMono.woff2') format('woff2');font-weight:100 900;font-style:normal}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;background:#070A1A;overflow:hidden}
+body{font-family:'Geist',system-ui,sans-serif;color:#fff}
+#root{position:relative;width:100%;height:100%;overflow:hidden;background:#070A1A}
+.mono{font-family:'Geist Mono',monospace}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+.clip{position:absolute;inset:0;display:flex;flex-direction:column;pointer-events:none}
+.vignette{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 52%,rgba(3,5,14,.55) 100%);pointer-events:none}
+.grain{position:absolute;inset:0;opacity:.10;background-image:radial-gradient(rgba(255,255,255,.16) 1px,transparent 1px);background-size:3px 3px;pointer-events:none}
+.kicker{font-family:'Geist Mono',monospace;font-size:22px;font-weight:700;letter-spacing:.34em;color:#AEB8DE;text-shadow:0 2px 18px rgba(0,0,0,.6)}
+.huge{font-weight:900;letter-spacing:-.03em;line-height:1.08;text-shadow:0 6px 40px rgba(0,0,0,.55)}
+.glass{background:rgba(20,27,61,.72);backdrop-filter:blur(14px);border:2px solid rgba(255,194,75,.55);border-radius:24px;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.chip{display:inline-block;border-radius:999px;padding:14px 30px;font-family:'Geist Mono',monospace;font-size:24px;font-weight:700}
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="gauge-aftercall-3d" data-width="1920" data-height="1080" data-duration="30">
+<canvas id="gl"></canvas>
+
+<!-- B1 0-6s CALL ENDED over 3D stage -->
+<section class="clip" data-start="0" data-duration="6" id="b1">
+<div id="b1-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;padding-top:120px">
+<div id="b1-pill" class="chip" style="background:rgba(20,27,61,.8);border:2px solid #2A335E;color:#fff">● CALL ENDED</div>
+<div id="b1-h" class="huge" style="margin-top:36px;font-size:136px;text-align:center">THE WORK<br>HASN’T</div>
+<div id="b1-sub" class="mono" style="margin-top:26px;font-size:24px;color:#AEB8DE">SILENCE AFTER EVERY CALL</div>
+</div>
+</section>
+
+<!-- B2 6-12s EMPTY QUEUE -->
+<section class="clip" data-start="6" data-duration="6" id="b2">
+<div id="b2-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;padding-top:60px">
+<div id="b2-h" class="huge" style="font-size:104px;text-align:center">WHO OWNS<br>THE FOLLOW-UP?</div>
+<div id="b2-sub" class="mono" style="margin-top:26px;font-size:24px;color:#AEB8DE">THREE THINGS NOBODY WROTE DOWN</div>
+</div>
+</section>
+
+<!-- B3 12-20s FILLED GLASS CARDS -->
+<section class="clip" data-start="12" data-duration="8" id="b3">
+<div id="b3-inner" style="flex:1;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;padding-top:96px">
+<div id="b3-h" class="huge" style="font-size:84px;text-align:center">SUMMARY · OWNERS · DRAFT <span style="color:#FFC24B">— DONE</span></div>
+<div style="margin-top:36px;display:flex;flex-direction:column;gap:18px;width:1180px">
+<div class="glass" id="b3-c1" style="padding:26px 34px;display:flex;align-items:center;gap:22px">
+<span class="mono" style="font-size:24px;color:#FFC24B;font-weight:700">01</span>
+<div><div style="font-size:40px;font-weight:800">3-line summary</div><div class="mono" style="font-size:20px;color:#AEB8DE;margin-top:4px">DECISION + NEXT STEP, NOT 30 LINES</div></div>
+</div>
+<div class="glass" id="b3-c2" style="padding:26px 34px;display:flex;align-items:center;gap:22px">
+<span class="mono" style="font-size:24px;color:#FFC24B;font-weight:700">02</span>
+<div><div style="font-size:40px;font-weight:800">Maya — send recap · Thu</div><div class="mono" style="font-size:20px;color:#AEB8DE;margin-top:4px">OWNER + DATE ON EVERY ACTION ITEM</div></div>
+</div>
+<div class="glass" id="b3-c3" style="padding:26px 34px;display:flex;align-items:center;gap:22px">
+<span class="mono" style="font-size:24px;color:#FFC24B;font-weight:700">03</span>
+<div><div style="font-size:40px;font-weight:800">Draft follow-up, ready</div><div class="mono" style="font-size:20px;color:#AEB8DE;margin-top:4px">ONE-CLICK TO SEND</div></div>
+</div>
+</div>
+</div>
+</section>
+
+<!-- B4 20-25s CRM PUSH -->
+<section class="clip" data-start="20" data-duration="5" id="b4">
+<div id="b4-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;padding-bottom:80px">
+<div id="b4-h" class="huge" style="font-size:112px;text-align:center">IN YOUR CRM</div>
+<div id="b4-sub" style="margin-top:14px;font-size:50px;font-weight:700">before the next call starts</div>
+<div id="b4-row" style="margin-top:40px;display:flex;align-items:center;gap:28px">
+<span class="chip" style="background:rgba(20,27,61,.85);color:#fff;border:2px solid #2A335E">GAUGE RECORD ✓</span>
+<span style="font-size:56px;color:#FFC24B;font-weight:900">→</span>
+<span class="chip" style="background:#FF5A2E;color:#fff">HUBSPOT · SALESFORCE · PRO</span>
+</div>
+<div id="b4-note" class="mono" style="margin-top:28px;font-size:22px;color:#AEB8DE">CRM SYNC IS ON PRO — $9/MO FLAT</div>
+</div>
+</section>
+
+<!-- B5 25-30s LOGO -->
+<section class="clip" data-start="25" data-duration="5" id="b5">
+<div id="b5-inner" style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+<img id="b5-logo" src="assets/gauge-logo.png" alt="Gauge" style="width:220px;height:220px;object-fit:contain;filter:drop-shadow(0 18px 50px rgba(255,194,75,.35))" />
+<div id="b5-name" class="huge" style="margin-top:18px;font-size:96px">GAUGE</div>
+<div id="b5-tag" style="margin-top:10px;font-size:44px;font-weight:700">Start free. 300 minutes, no card.</div>
+<div id="b5-cta" class="mono" style="margin-top:14px;font-size:22px;color:#AEB8DE">usegauge.vercel.app/demo</div>
+</div>
+</section>
+
+<div class="vignette"></div>
+<div class="grain"></div>
+</div>
+<script type="module" src="assets/three.module.js"></script>
+<script type="module">
+import * as THREE from './assets/three.module.js';
+function mulberry32(a){return function(){let t=a+=0x6D2B79F5;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;}}
+const rand = mulberry32(1422);
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setSize(1920, 1080, false);
+renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070A1A);
+scene.fog = new THREE.FogExp2(0x070A1A, 0.045);
+const camera = new THREE.PerspectiveCamera(42, 1920/1080, 0.1, 100);
+
+// lights: warm key, vermilion rim, gold fill
+scene.add(new THREE.HemisphereLight(0xDCE4FF, 0x0B1026, 0.9));
+const key = new THREE.DirectionalLight(0xFFF2DF, 2.2); key.position.set(4, 6, 5); scene.add(key);
+const rim = new THREE.PointLight(0xFF5A2E, 60, 30); rim.position.set(-5, 2, -2); scene.add(rim);
+const gold = new THREE.PointLight(0xFFC24B, 40, 26); gold.position.set(3.5, -1, 2); scene.add(gold);
+
+// reflective studio floor (mirrored gradient plane, cheap industry look)
+const floorTex = (() => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#232C5E'); grad.addColorStop(0.55, '#101735'); grad.addColorStop(1, '#070A1A');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(30, 18),
+  new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.32, metalness: 0.65 })
+);
+floor.rotation.x = -Math.PI / 2; floor.position.y = -2.1; scene.add(floor);
+const grid = new THREE.GridHelper(26, 34, 0xFFC24B, 0x1B2347);
+grid.material.transparent = true; grid.material.opacity = 0.22;
+grid.position.y = -2.09; scene.add(grid);
+
+// waveform ribbon — the call made physical, floating above floor
+function ribbonPoints(amp) {
+  const pts = [];
+  for (let i = 0; i <= 80; i++) {
+    const x = -4.6 + i * (9.2 / 80);
+    pts.push(new THREE.Vector3(x, Math.sin(x * 2.0) * amp + Math.cos(x * 1.3) * amp * 0.5, Math.sin(x * 0.8) * 0.35));
+  }
+  return pts;
+}
+const ribbonMat = new THREE.MeshStandardMaterial({ color: 0x3A4AB8, roughness: 0.35, metalness: 0.55, emissive: 0x0B1026 });
+const ribbon = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribbonPoints(0.34)), 200, 0.045, 10, false), ribbonMat);
+ribbon.position.set(0, 1.15, -1.2); scene.add(ribbon);
+const ribbonHot = new THREE.Mesh(
+  new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribbonPoints(0.34)), 200, 0.02, 8, false),
+  new THREE.MeshBasicMaterial({ color: 0xFFC24B, transparent: true, opacity: 0 })
+);
+ribbonHot.position.copy(ribbon.position); scene.add(ribbonHot);
+
+// radar disc — detection made physical (right side, tilted)
+const radar = new THREE.Group(); radar.position.set(3.6, -0.7, -2.2); radar.rotation.x = -Math.PI / 2.6; scene.add(radar);
+const ringMat = new THREE.MeshBasicMaterial({ color: 0x8FA0E8, transparent: true, opacity: 0.55 });
+[0.9, 0.62, 0.34].forEach((r) => {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.015, r + 0.015, 72), ringMat);
+  radar.add(ring);
+});
+const sweep = new THREE.Mesh(new THREE.CircleGeometry(0.9, 40, 0, 0.85), new THREE.MeshBasicMaterial({ color: 0xFFC24B, transparent: true, opacity: 0.4, side: THREE.DoubleSide }));
+radar.add(sweep);
+const blips = [];
+[{ a: 0.8, r: 0.62, t: 3.2, c: 0xFF5A2E }, { a: 2.6, r: 0.72, t: 13.5, c: 0xFFC24B }, { a: 4.4, r: 0.5, t: 21.5, c: 0x7CFFB2 }].forEach((b) => {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 16), new THREE.MeshBasicMaterial({ color: b.c, transparent: true, opacity: 0.25 }));
+  m.position.set(Math.cos(b.a) * b.r, Math.sin(b.a) * b.r, 0.03);
+  m.userData.t = b.t; radar.add(m); blips.push(m);
+});
+
+// floating glass orbs (depth layers)
+const orbs = [];
+for (let i = 0; i < 26; i++) {
+  const r = 0.05 + rand() * 0.16;
+  const m = new THREE.Mesh(
+    new THREE.SphereGeometry(r, 20, 20),
+    new THREE.MeshPhysicalMaterial({ color: 0xBFD0FF, roughness: 0.08, metalness: 0.1, transmission: 0.6, thickness: 0.6, transparent: true, opacity: 0.85 })
+  );
+  m.position.set((rand() - 0.5) * 14, (rand() - 0.5) * 6.5, -1 - rand() * 5);
+  m.userData.seed = rand() * Math.PI * 2;
+  scene.add(m); orbs.push(m);
+}
+// gold dust points
+const N = 420, pos = new Float32Array(N * 3);
+for (let i = 0; i < N; i++) { pos[i*3] = (rand()-0.5)*16; pos[i*3+1] = (rand()-0.5)*8; pos[i*3+2] = -rand()*7; }
+const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+const dust = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xFFC24B, size: 0.035, transparent: true, opacity: 0.55 }));
+scene.add(dust);
+
+// backdrop glow disc (soft halo behind center stage)
+const halo = new THREE.Mesh(new THREE.CircleGeometry(3.4, 48), new THREE.MeshBasicMaterial({ color: 0x1B2A6B, transparent: true, opacity: 0.5 }));
+halo.position.set(0, 0.4, -3.4); scene.add(halo);
+
+function seg(t, a, b) { const x = Math.max(0, Math.min(1, (t - a) / (b - a))); return x * x * (3 - 2 * x); }
+function renderAt(t) {
+  // camera choreography per beat
+  const drift = Math.sin(t * 0.35) * 0.18;
+  const push = t < 6 ? seg(t, 0, 6) * 0.7 : t < 12 ? 0.7 - seg(t, 6, 12) * 0.4 : t < 20 ? 0.3 + seg(t, 12, 20) * 0.5 : 0.8 - seg(t, 20, 30) * 0.3;
+  camera.position.set(drift, 0.55 - push * 0.35, 7.2 - push);
+  camera.lookAt(0, -0.15, -1);
+  // ribbon: lively during call, settles after hang-up, re-energizes on fill
+  const energy = t < 6 ? 0.25 + seg(t, 0, 6) * 0.75 : t < 12 ? 1 - seg(t, 6, 9) * 0.85 : 0.15 + seg(t, 12, 16) * 0.85;
+  ribbon.scale.y = 0.4 + energy * 0.9;
+  ribbonHot.material.opacity = t >= 12 && t < 20 ? 0.35 + Math.sin(t * 2.2) * 0.2 : 0;
+  ribbon.rotation.y = Math.sin(t * 0.14) * 0.10;
+  ribbon.position.y = 1.15 + Math.sin(t * 0.5) * 0.06;
+  ribbonHot.position.y = ribbon.position.y; ribbonHot.rotation.y = ribbon.rotation.y; ribbonHot.scale.y = ribbon.scale.y;
+  // radar sweep + blips fire at beat moments
+  sweep.rotation.z = -t * 1.6;
+  for (const b of blips) {
+    const d = t - b.userData.t;
+    b.material.opacity = d > 0 ? Math.max(0.25, 1 - d / 5) : 0.22;
+    const s = d > 0 && d < 0.8 ? 1 + (0.8 - d) * 1.8 : 1;
+    b.scale.setScalar(s);
+  }
+  for (const o of orbs) {
+    o.position.y += Math.sin(t * 0.7 + o.userData.seed) * 0.0009;
+    o.rotation.y = t * 0.15 + o.userData.seed;
+  }
+  dust.rotation.y = t * 0.012;
+  gold.intensity = 34 + seg(t, 12, 16) * 26;
+  rim.intensity = 60 - seg(t, 0, 6) * 30 + seg(t, 20, 25) * 18;
+  renderer.render(scene, camera);
+}
+window.addEventListener('hf-seek', (e) => renderAt(e.detail.time));
+renderAt(window.__hfThreeTime || 0);
+</script>
+<script src="assets/gsap.min.js"></script>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#b1-pill",{y:16,autoAlpha:0},{y:0,autoAlpha:1,duration:.45,ease:"expo.out"},.2);
+tl.fromTo("#b1-h",{y:34,autoAlpha:0},{y:0,autoAlpha:1,duration:.6,ease:"expo.out"},.45);
+tl.fromTo("#b1-sub",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},1.0);
+tl.to("#b1-inner",{autoAlpha:0,duration:.3},5.7); tl.set("#b1-inner",{autoAlpha:0},6);
+tl.fromTo("#b2-h",{y:28,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:"expo.out"},6.2);
+tl.fromTo("#b2-sub",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},7.4);
+tl.to("#b2-inner",{autoAlpha:0,duration:.3},11.7); tl.set("#b2-inner",{autoAlpha:0},12);
+tl.fromTo("#b3-h",{y:26,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:"expo.out"},12.2);
+tl.fromTo("#b3-c1",{y:24,autoAlpha:0},{y:0,autoAlpha:1,duration:.5,ease:"expo.out"},12.9);
+tl.fromTo("#b3-c2",{y:24,autoAlpha:0},{y:0,autoAlpha:1,duration:.5,ease:"expo.out"},13.6);
+tl.fromTo("#b3-c3",{y:24,autoAlpha:0},{y:0,autoAlpha:1,duration:.5,ease:"expo.out"},14.3);
+tl.to("#b3-inner",{autoAlpha:0,duration:.3},19.7); tl.set("#b3-inner",{autoAlpha:0},20);
+tl.fromTo("#b4-h",{y:28,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:"expo.out"},20.2);
+tl.fromTo("#b4-sub",{y:16,autoAlpha:0},{y:0,autoAlpha:1,duration:.45,ease:"expo.out"},20.7);
+tl.fromTo("#b4-row",{x:-24,autoAlpha:0},{x:0,autoAlpha:1,duration:.5,ease:"expo.out"},21.2);
+tl.fromTo("#b4-note",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},21.8);
+tl.to("#b4-inner",{autoAlpha:0,duration:.3},24.7); tl.set("#b4-inner",{autoAlpha:0},25);
+tl.fromTo("#b5-logo",{scale:.7,autoAlpha:0},{scale:1,autoAlpha:1,duration:.5,ease:"back.out(1.4)"},25.2);
+tl.fromTo("#b5-name",{y:18,autoAlpha:0},{y:0,autoAlpha:1,duration:.45,ease:"expo.out"},25.45);
+tl.fromTo("#b5-tag",{y:12,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},25.7);
+tl.fromTo("#b5-cta",{y:10,autoAlpha:0},{y:0,autoAlpha:1,duration:.4},25.85);
+window.__timelines = window.__timelines || {};
+window.__timelines["gauge-aftercall-3d"] = tl;
+</script>
+</body>
+</html>
