@@ -9,7 +9,7 @@ const compat = new FlatCompat({
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals"),
   {
-    ignores: [".next/**", ".worktrees/**", "graphify-out/**", "node_modules/**", "public/**", "extension/**", "e2e/**"],
+    ignores: [".next/**", ".worktrees/**", "graphify-out/**", "node_modules/**", "public/**", "extension/**", "e2e/**", "demos/**/assets/**"],
   },
 ];
 
