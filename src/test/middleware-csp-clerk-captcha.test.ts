@@ -25,6 +25,13 @@ describe("middleware CSP allows Clerk bot-protection origins (CAPTCHA regression
     expect(MW).toMatch(/connect-src[^"]*https:\/\/\*\.protect\.clerk\.com/);
   });
 
+  it("connect-src allows Clerk protection probes on any port (*.protect.clerk.com:*)", () => {
+    // ClerkJS bot-detection probes hit <inst>.client.protect.clerk.com on
+    // alternate ports (8443/18443/2082/992); a portless host-source only
+    // allows the default https port, so those fetches were CSP-blocked.
+    expect(MW).toMatch(/connect-src[^"]*https:\/\/\*\.protect\.clerk\.com:\*/);
+  });
+
   it("img-src allows Clerk-hosted images (img.clerk.com)", () => {
     expect(MW).toMatch(/img-src[^"]*https:\/\/img\.clerk\.com/);
   });
