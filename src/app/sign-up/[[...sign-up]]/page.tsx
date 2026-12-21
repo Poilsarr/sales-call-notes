@@ -1,6 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { SignUp, SignOutButton, useAuth } from "@clerk/nextjs";
+
+const CLERK_LOAD_TIMEOUT_MS = 10_000;
 
 function PulseSkeleton() {
   return (
@@ -59,8 +62,40 @@ function AlreadySignedInCard() {
   );
 }
 
+function LoadTimeoutCard() {
+  return (
+    <div role="alert" className="bg-white rounded-2xl border border-gray-200 p-6 text-center">
+      <div className="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+        <span className="text-red-700 text-[16px] font-semibold" aria-hidden="true">
+          !
+        </span>
+      </div>
+      <h2 className="text-[15px] font-semibold tracking-tight text-gray-900">This is taking longer than usual</h2>
+      <p className="text-[13px] text-gray-500 mt-1">
+        We couldn&rsquo;t load the sign-up form. Check your connection and try again.
+      </p>
+      <div className="mt-6">
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="w-full bg-[#F26522] hover:bg-[#e05a1a] text-white rounded-full text-[13px] font-medium h-10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F26522] focus-visible:ring-offset-2"
+        >
+          Try again
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function SignUpPage() {
   const { isLoaded, isSignedIn } = useAuth();
+  const [timedOut, setTimedOut] = useState(false);
+
+  useEffect(() => {
+    if (isLoaded) return;
+    const timer = setTimeout(() => setTimedOut(true), CLERK_LOAD_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [isLoaded]);
 
   if (!isLoaded) {
     return (
@@ -73,7 +108,7 @@ export default function SignUpPage() {
             <h1 className="text-[20px] font-semibold tracking-tight text-gray-900">Create your account</h1>
             <p className="text-[13px] text-gray-500 mt-1">Start your free trial — no credit card needed</p>
           </div>
-          <PulseSkeleton />
+          {timedOut ? <LoadTimeoutCard /> : <PulseSkeleton />}
         </div>
       </main>
     );
