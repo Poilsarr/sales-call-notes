@@ -25,6 +25,25 @@ function extractBearerKey(authHeader: string | null | undefined): string | null 
   return candidate;
 }
 
+
+// FAPI host is encoded in the publishable key; custom domains aren't covered by *.clerk.com.
+// Deriving it from the key prevents recurrence if the Clerk domain/instance changes.
+// Fallback keeps prod working if decoding/validation ever fails at the edge.
+function clerkFrontendOrigin(): string {
+  const fallback = "https://clerk.havegauge.in";
+  try {
+    const key = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? "";
+    const encoded = key.replace(/^pk_(live|test)_/, "");
+    if (!encoded) return fallback;
+    const decoded = atob(encoded + "=".repeat((4 - (encoded.length % 4)) % 4));
+    const host = decoded.replace(/\$.*$/, "").trim().toLowerCase();
+    if (!/^[a-z0-9.-]+$/.test(host) || !host.includes(".")) return fallback;
+    return `https://${host}`;
+  } catch {
+    return fallback;
+  }
+}
+
 const isPublicApi = createRouteMatcher([
   "/api/webhooks/hubspot",
   "/api/webhooks/salesforce",
@@ -106,14 +125,16 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
 
     const response = NextResponse.next();
 
+    const clerkOrigins = [...new Set([clerkFrontendOrigin(), "https://clerk.havegauge.in"])].join(" ");
+
     const csp = [
       "default-src 'self'",
       "base-uri 'self'",
       "script-src 'self' 'unsafe-inline'" +
         (process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "") +
-        " *.clerk.com *.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com https://cdn.paddle.com",
+        ` *.clerk.com *.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com https://cdn.paddle.com ${clerkOrigins}`,
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: *.clerk.com *.clerk.accounts.dev https://img.clerk.com *.paddle.com *.hubspot.com *.salesforce.com *.googleusercontent.com",
+      `img-src 'self' data: *.clerk.com *.clerk.accounts.dev https://img.clerk.com *.paddle.com *.hubspot.com *.salesforce.com *.googleusercontent.com ${clerkOrigins}`,
       "media-src 'self' *.cloudfront.net",
       // PostHog ingest (browser). Note: analytics.ts trackEvent() is window-guarded
   // and cannot be used from route handlers — server emissions go through the
@@ -121,9 +142,9 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
   // distinct_id (Clerk user id) instead of localStorage. Keep
   // NEXT_PUBLIC_POSTHOG_HOST in sync with the CSP connect-src allowlist in
   // src/middleware.ts (custom EU host would need adding there).
-  "connect-src 'self' *.clerk.com *.clerk.accounts.dev https://*.protect.clerk.com https://clerk-telemetry.com *.openai.com *.groq.com *.paddle.com https://*.blob.vercel-storage.com https://*.vercel-storage.com *.vercel.com vercel.com vitals.vercel-insights.com *.hubapi.com *.hubspot.com *.salesforce.com *.microsoftonline.com *.microsoft.com *.deepgram.com wss://*.deepgram.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://us.i.posthog.com https://us-assets.i.posthog.com",
+  `connect-src 'self' *.clerk.com *.clerk.accounts.dev https://*.protect.clerk.com https://clerk-telemetry.com *.openai.com *.groq.com *.paddle.com https://*.blob.vercel-storage.com https://*.vercel-storage.com *.vercel.com vercel.com vitals.vercel-insights.com *.hubapi.com *.hubspot.com *.salesforce.com *.microsoftonline.com *.microsoft.com *.deepgram.com wss://*.deepgram.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com https://us.i.posthog.com https://us-assets.i.posthog.com ${clerkOrigins}`,
       "frame-ancestors 'none'",
-      "frame-src *.clerk.com *.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com https://accounts.google.com https://*.paddle.com",
+      `frame-src *.clerk.com *.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com https://accounts.google.com https://*.paddle.com ${clerkOrigins}`,
       "worker-src 'self' blob:",
       "object-src 'none'",
       "manifest-src 'self'",

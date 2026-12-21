@@ -33,3 +33,29 @@ describe("middleware CSP allows Clerk bot-protection origins (CAPTCHA regression
     expect(MW).toMatch(/worker-src 'self' blob:/);
   });
 });
+
+describe("middleware CSP allows Clerk custom-domain FAPI origin (sign-in skeleton regression pin)", () => {
+  it("derives the Clerk frontend origin (clerkFrontendOrigin helper present)", () => {
+    expect(MW).toMatch(/clerkFrontendOrigin/);
+  });
+
+  it("falls back to the Clerk custom-domain FAPI host (clerk.havegauge.in)", () => {
+    expect(MW).toMatch(/https:\/\/clerk\.havegauge\.in/);
+  });
+
+  it("script-src directive contains clerkOrigins", () => {
+    expect(MW).toMatch(/script-src[\s\S]{0,300}?clerkOrigins/);
+  });
+
+  it("img-src directive contains clerkOrigins", () => {
+    expect(MW).toMatch(/img-src[^"]*clerkOrigins/);
+  });
+
+  it("connect-src directive contains clerkOrigins", () => {
+    expect(MW).toMatch(/connect-src[^"]*clerkOrigins/);
+  });
+
+  it("frame-src directive contains clerkOrigins", () => {
+    expect(MW).toMatch(/frame-src[^"]*clerkOrigins/);
+  });
+});
