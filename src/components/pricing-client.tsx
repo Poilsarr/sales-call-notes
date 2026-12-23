@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useUser } from "@clerk/nextjs";
+import { startBillingCheckout } from "@/lib/start-billing-checkout";
 import type { Paddle } from "@paddle/paddle-js";
 import { CheckCircle, Loader2, ArrowRight, Zap, Plus, Minus, ShieldCheck, RotateCcw, CreditCard, Clock, TrendingUp } from "lucide-react";
 import Link from "next/link";
@@ -148,16 +149,14 @@ export default function PricingClient({
   const [pricesLoading, setPricesLoading] = useState(true);
 
   const clientToken = process.env.NEXT_PUBLIC_PADDLE_CLIENT_KEY;
-  if (!clientToken) {
-    throw new Error(
-      "NEXT_PUBLIC_PADDLE_CLIENT_KEY is not set. Refusing to start Paddle checkout."
-    );
-  }
+  // ROCKSOLID: a missing client token must render an error state, not crash
+  // the whole pricing page at render time.
+  const paddleConfigMissing = !clientToken;
   // Derive the environment from the public client token prefix — `test_`
   // means sandbox, `live_` means production. This is client-safe (the token
   // is already exposed to the browser) and avoids depending on the
   // server-only PADDLE_ENV var, which is undefined in the browser bundle.
-  const environment: "sandbox" | "production" = clientToken.startsWith("live_")
+  const environment: "sandbox" | "production" = clientToken?.startsWith("live_")
     ? "production"
     : "sandbox";
 
@@ -176,7 +175,16 @@ export default function PricingClient({
 
     const items = tiers
       .filter((t) => t.ctaKind === "checkout")
-      .map((tier) => ({ priceId: priceIdForCycle(tier), quantity: 1 }));
+      .map((tier) => ({ priceId: priceIdForCycle(tier), quantity: 1 }))
+      .filter((item) => Boolean(item.priceId && item.priceId.trim().length > 0));
+
+    if (paddleConfigMissing || items.length === 0) {
+      setPaddleError(true);
+      setPricesLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
 
     fetch("/api/pricing-preview", {
       method: "POST",
@@ -215,7 +223,7 @@ export default function PricingClient({
     return () => {
       cancelled = true;
     };
-  }, [cycle, initialCountry, tiers, priceIdForCycle]);
+  }, [cycle, initialCountry, tiers, priceIdForCycle, paddleConfigMissing]);
 
   const openCheckout = useCallback(
     async (tier: Tier) => {
@@ -227,16 +235,37 @@ export default function PricingClient({
         window.location.href = `/sign-up?redirect=/pricing`;
         return;
       }
+      // Validate before opening Paddle: never hand the SDK an empty or
+      // placeholder priceId, and never start checkout without a client token.
+      const priceId = priceIdForCycle(tier);
+      if (!clientToken || !priceId || !priceId.trim()) {
+        setPaddleError(true);
+        return;
+      }
       checkingOutRef.current = true;
       setCheckingOut(true);
       try {
         // Lazy-load the Paddle SDK only when the user starts checkout. This
         // keeps the heavy SDK out of the initial /pricing bundle (Lighthouse
         // byte-weight budget) — prices come from our own server route.
+        const plan = tier.name === "Pro" ? "pro" : "business";
+        const checkout = await startBillingCheckout(plan, cycle);
+        if (!checkout) {
+          checkingOutRef.current = false;
+          setCheckingOut(false);
+          return;
+        }
         const { initializePaddle } = await import("@paddle/paddle-js");
         const paddle = await initializePaddle({
           environment,
           token: clientToken,
+          eventCallback: (event) => {
+            if (event.name === "checkout.closed" || event.name === "checkout.error") {
+              checkingOutRef.current = false;
+              setCheckingOut(false);
+              if (event.name === "checkout.error") setPaddleError(true);
+            }
+          },
           ...(user?.primaryEmailAddress?.emailAddress
             ? { pwCustomer: { email: user.primaryEmailAddress.emailAddress } }
             : {}),
@@ -249,32 +278,21 @@ export default function PricingClient({
           price_id: priceIdForCycle(tier),
         });
 
-        const redirectToWelcome = () => {
-          window.location.href = "/welcome";
-        };
-        
         paddle.Checkout.open({
-          items: [{ priceId: priceIdForCycle(tier), quantity: 1 }],
-          ...(user?.primaryEmailAddress?.emailAddress
-            ? { customer: { email: user.primaryEmailAddress.emailAddress } }
-            : {}),
-          customData: {
-            clerkUserId: user?.id,
-            userId: user?.id,
-          },
+          items: [{ priceId: checkout.priceId, quantity: 1 }],
+          ...(checkout.customerId
+            ? { customer: { id: checkout.customerId } }
+            : user?.primaryEmailAddress?.emailAddress
+              ? { customer: { email: user.primaryEmailAddress.emailAddress } }
+              : {}),
+          customData: { checkoutId: checkout.checkoutId },
           settings: {
             displayMode: "overlay",
             variant: "one-page",
             theme: "light",
             successUrl: `${window.location.origin}/welcome`,
           },
-          onSuccess: redirectToWelcome,
-          onCheckoutCompleted: redirectToWelcome,
-          onClose: () => {
-            checkingOutRef.current = false;
-            setCheckingOut(false);
-          },
-        } as any);
+        });
       } catch (err) {
         console.error("Paddle checkout failed:", err);
         setPaddleError(true);
@@ -282,7 +300,7 @@ export default function PricingClient({
         setCheckingOut(false);
       }
     },
-    [checkingOut, clerkLoaded, isSignedIn, user, environment, clientToken, priceIdForCycle]
+    [checkingOut, cycle, clerkLoaded, isSignedIn, user, environment, clientToken, priceIdForCycle]
   );
 
   const faqJsonLd = {
@@ -465,7 +483,7 @@ export default function PricingClient({
                         trackEvent("pricing_plan_selected", { tier: tier.name, cycle });
                         void openCheckout(tier);
                       }}
-                      disabled={checkingOut || !!paddleError || pricesLoading}
+                      disabled={checkingOut || !!paddleError || pricesLoading || paddleConfigMissing}
                       className={`block w-full text-center py-3 rounded-full text-[12px] font-semibold transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed ${
                         isPopular
                           ? "bg-[#F26522] text-white hover:bg-[#e05a1a] border border-transparent"

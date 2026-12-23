@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializePaddle } from '@paddle/paddle-js';
 import type { Tier } from '@/lib/pricing-tiers';
 
-const { clerkState } = vi.hoisted(() => ({
+const { clerkState, openPaddleCheckout } = vi.hoisted(() => ({
   clerkState: {
     isLoaded: true,
     isSignedIn: false,
     user: null as null | { id: string; primaryEmailAddress?: { emailAddress: string } },
   },
+  openPaddleCheckout: vi.fn(),
 }));
 
 vi.mock('@clerk/nextjs', () => ({
@@ -46,7 +47,7 @@ vi.mock('@/components/pricing-social-proof', () => ({
 
 vi.mock('@paddle/paddle-js', () => ({
   initializePaddle: vi.fn(async () => ({
-    Checkout: { open: vi.fn() },
+    Checkout: { open: openPaddleCheckout },
   })),
 }));
 
@@ -88,6 +89,7 @@ describe('PricingClient openCheckout auth gate', () => {
   beforeEach(() => {
     vi.stubEnv('NEXT_PUBLIC_PADDLE_CLIENT_KEY', 'test_abc');
     vi.mocked(initializePaddle).mockClear();
+    openPaddleCheckout.mockClear();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(PRICE_PREVIEW_RESPONSE));
     Object.defineProperty(window, 'location', {
       value: { href: 'http://localhost/pricing', origin: 'http://localhost' },
@@ -143,6 +145,13 @@ describe('PricingClient openCheckout auth gate', () => {
       id: 'user_1',
       primaryEmailAddress: { emailAddress: 'buyer@x.com' },
     };
+    const checkoutId = 'b257d10f-7cab-403b-a757-8aafa1c3ab75';
+    const priceId = 'pri_01aaaaaaaaaaaaaaaaaaaaaaaa';
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      String(input) === '/api/billing/checkout'
+        ? Response.json({ checkoutId, priceId, customerId: null })
+        : Response.json({ prices: {} }),
+    );
 
     render(<PricingClient initialCountry={null} tiers={[FREE_TIER, PRO_TIER]} />);
 
@@ -150,7 +159,17 @@ describe('PricingClient openCheckout auth gate', () => {
     fireEvent.click(button);
 
     await waitFor(() => {
-      expect(vi.mocked(initializePaddle)).toHaveBeenCalled();
+      expect(openPaddleCheckout).toHaveBeenCalledWith(expect.objectContaining({
+        items: [{ priceId, quantity: 1 }],
+        customer: { email: 'buyer@x.com' },
+        customData: { checkoutId },
+        settings: expect.objectContaining({ successUrl: 'http://localhost/welcome' }),
+      }));
+    });
+    expect(fetch).toHaveBeenCalledWith('/api/billing/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: 'pro', cycle: 'monthly' }),
     });
     expect(window.location.href).toBe('http://localhost/pricing');
   });

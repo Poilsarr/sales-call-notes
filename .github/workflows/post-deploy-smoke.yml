@@ -6,11 +6,7 @@ name: Post-deploy smoke
 # Vercel preview-deploy timing quirks, plus deployment_status
 # (Vercel bot) on every deploy.
 #
-# URL resolution: manual input → canonical prod URL for production
-# deploys (Vercel's environment_url is the deployment-specific hash URL,
-# which is SSO-gated) → the event URL otherwise → vercel.app fallback.
-# (Do NOT default to usegauge.com: the domain isn't pointed at Vercel
-# yet, so it fails TLS.)
+# Manual runs can override the canonical production host used by Clerk.
 
 on:
   workflow_dispatch:
@@ -18,7 +14,7 @@ on:
       base_url:
         description: "Base URL to smoke (default: prod)"
         required: false
-        default: "https://usegauge.vercel.app"
+        default: "https://www.havegauge.in"
         type: string
   deployment_status: {}
 
@@ -34,17 +30,15 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'production') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      BASE_URL: ${{ inputs.base_url || 'https://www.havegauge.in' }}
 
     steps:
       - uses: actions/checkout@v5
 
       - name: Smoke test live endpoints
-        env:
-          BASE_URL: ${{ inputs.base_url || (github.event.deployment.environment == 'production' && 'https://usegauge.vercel.app') || github.event.deployment_status.environment_url || 'https://usegauge.vercel.app' }}
         run: bash scripts/smoke-test.sh
 
       - name: Report (always)
         if: always()
-        run: |
-          echo "::notice::Smoke run finished. Exit code: $?"
-          echo "URL tested: ${{ inputs.base_url || (github.event.deployment.environment == 'production' && 'https://usegauge.vercel.app') || github.event.deployment_status.environment_url || 'https://usegauge.vercel.app' }}"
+        run: echo "URL tested at $BASE_URL"

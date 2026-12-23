@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  prisma: { user: { update: vi.fn() } },
+  prisma: { user: { update: vi.fn() }, apiKey: { updateMany: vi.fn() }, $transaction: vi.fn() },
   auth: vi.fn(),
   getUserByClerkId: vi.fn(),
   logAuditAction: vi.fn(),
@@ -44,16 +44,13 @@ describe("POST /api/billing paid-plan self-grant guard", () => {
       plan: "PRO",
       subscriptionStatus: "active",
       subscriptionPlan: "PRO",
+      paddleSubscriptionId: "sub_1",
     });
     mocks.prisma.user.update.mockResolvedValue({});
 
     const res = await POST({ json: () => Promise.resolve({ plan: "pro" }) } as any);
     expect(res.status).toBe(200);
-    expect(mocks.prisma.user.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ plan: "PRO", subscriptionStatus: "active", subscriptionPlan: "PRO" }),
-      }),
-    );
+    expect(mocks.prisma.user.update).not.toHaveBeenCalled();
   });
 
   it("never auto-creates a user with a paid plan", async () => {

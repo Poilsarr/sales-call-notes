@@ -117,10 +117,10 @@ describe('AnalysisService', () => {
     expect(result.talkRatio.prospect).toBe(0.5);
   });
 
-  it('should normalize missing fields with defaults', async () => {
+  it('should normalize missing optional fields with defaults', async () => {
     const mockCreate = vi.fn().mockResolvedValue({
       choices: [{
-        message: { content: JSON.stringify({}) },
+        message: { content: JSON.stringify({ executiveSummary: 'Follow-up discussed.' }) },
       }],
     });
 
@@ -145,7 +145,7 @@ describe('AnalysisService', () => {
     const service = new AnalysisService();
     const result = await service.analyze('Short transcript');
 
-    expect(result.executiveSummary).toBe('No summary available');
+    expect(result.executiveSummary).toBe('Follow-up discussed.');
     expect(result.actionItems).toEqual([]);
     expect(result.competitorsMentioned).toEqual([]);
     expect(result.closeProbability).toBe(50);

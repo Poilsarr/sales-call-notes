@@ -49,6 +49,9 @@ const mockCall = {
 
 function mockCrmResponses() {
   mockFetch.mockImplementation((url: string) => {
+    if (url.endsWith("/crm/v3/objects/contacts/search")) {
+      return Promise.resolve(Response.json({ results: [] }));
+    }
     if (url.includes("/crm/v3/objects/contacts")) {
       return Promise.resolve({
         ok: true,
@@ -205,8 +208,8 @@ describe("HubSpotService", () => {
     });
 
     mockFetch.mockImplementation((url: string) => {
-      if (url.includes("/crm/v3/objects/contacts")) {
-        return Promise.resolve({ ok: true, json: async () => ({ id: "hs-contact-1" }) });
+      if (url.endsWith("/crm/v3/objects/contacts/search")) {
+        return Promise.resolve(Response.json({ results: [{ id: "hs-contact-1" }] }));
       }
       if (url.includes("/crm/v3/objects/deals")) {
         return Promise.resolve({ ok: false, status: 400, json: async () => ({ message: "Bad request" }) });
@@ -215,7 +218,7 @@ describe("HubSpotService", () => {
     });
 
     const service = new HubSpotService("team-1");
-    await expect(service.syncCall(mockCall)).rejects.toThrow("Failed to create HubSpot deal");
+    await expect(service.syncCall(mockCall)).rejects.toThrow("HubSpot: createDeal failed (400)");
   });
 
   it("should use existing token when expiresAt is missing", async () => {

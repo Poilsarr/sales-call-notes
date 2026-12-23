@@ -81,8 +81,11 @@ export class TranscriptionServiceV2 {
         }
         return mergeChunkResults(results, CHUNK_OVERLAP_SECONDS);
       }
+      // ROCKSOLID: typed, explicit failure for files we cannot chunk.
+      // Chunked transcode for non-WAV >25MB is a Phase-2 item; until then
+      // this must never silently proceed to a doomed provider call.
       throw new Error(
-        'Audio file is too large for the transcription provider (max 25MB per file). Please upload a shorter recording.'
+        'TRANSCRIPTION_FILE_TOO_LARGE_UNCONVERTED: Audio file is too large for the transcription provider (max 25MB per file; only WAV can be chunked). Please upload a shorter recording or a WAV file under the limit.'
       );
     }
     const client = model === 'whisper-1' ? this.openai! : this.groqOpenai!;

@@ -6,15 +6,17 @@ type IntegrationConfig = {
   accessToken?: string;
   refreshToken?: string;
   expiresAt?: string;
-  instanceUrl?: string;
+  instanceUrl?: string | null;
+  planId?: string;
   scope?: string;
   tokenType?: string;
 };
 
-export async function refreshIntegrationToken(
-  teamId: string,
-  provider: string
-): Promise<string | null> {
+export async function refreshIntegrationToken(teamId: string, provider: string): Promise<string | null> {
+  return (await getIntegrationAccess(teamId, provider))?.accessToken ?? null;
+}
+
+export async function getIntegrationAccess(teamId: string, provider: string) {
   const integration = await prisma.integration.findFirst({
     where: { teamId, provider, enabled: true },
   });
@@ -34,42 +36,43 @@ export async function refreshIntegrationToken(
     return null;
   }
 
-  if (config.expiresAt) {
-    const expiresAt = new Date(config.expiresAt).getTime();
-    if (expiresAt > Date.now()) {
-      return config.accessToken || null;
-    }
-  } else {
-    return config.accessToken || null;
+  if (!config || typeof config !== "object") return null;
+
+  const expiresAt = config.expiresAt ? Date.parse(config.expiresAt) : NaN;
+  const refreshUnknownExpiry = (provider === "salesforce" || provider === "teams") && config.refreshToken;
+  if (expiresAt > Date.now() || (!config.expiresAt && !refreshUnknownExpiry)) {
+    return config.accessToken ? { ...config, accessToken: config.accessToken } : null;
   }
 
   if (!config.refreshToken) return null;
 
-  let updated: Record<string, string | null> | null = null;
+  let updated: { accessToken: string; refreshToken: string; expiresAt: string | null; instanceUrl?: string | null } | null = null;
 
   if (provider === "hubspot") {
     updated = await refreshHubSpotToken(config.refreshToken);
   } else if (provider === "salesforce") {
-    updated = await refreshSalesforceToken(config.refreshToken, config.instanceUrl);
+    updated = await refreshSalesforceToken(config.refreshToken, config.instanceUrl ?? undefined);
   } else if (provider === "google_calendar") {
     updated = await refreshGoogleToken(config.refreshToken);
   } else if (provider === "teams") {
     updated = await refreshTeamsToken(config.refreshToken);
   }
 
-  if (!updated) return null;
+  if (!updated?.accessToken) return null;
+
+  const nextConfig = { ...config, ...updated, accessToken: updated.accessToken };
 
   await prisma.integration.update({
     where: { id: integration.id },
     data: {
       // Re-encrypt on refresh: this doubles as the lazy migration that
       // upgrades a legacy plaintext row to the `v1:` envelope.
-      config: encryptConfig(JSON.stringify({ ...config, ...updated })),
+      config: encryptConfig(JSON.stringify(nextConfig)),
       syncedAt: new Date(),
     },
   });
 
-  return updated.accessToken || null;
+  return nextConfig;
 }
 
 async function refreshHubSpotToken(refreshToken: string) {
@@ -107,33 +110,45 @@ async function refreshHubSpotToken(refreshToken: string) {
 
 async function refreshSalesforceToken(refreshToken: string, instanceUrl?: string) {
   const clientId = getSecret("SALESFORCE_CLIENT_ID");
+  // PKCE public client: the connected app runs with "Require Secret for
+  // Web Server Flow" unchecked, so refresh must work WITHOUT a client
+  // secret (grant_type + client_id + refresh_token only). If a secret
+  // happens to be configured (confidential client), send it for
+  // back-compat.
   const clientSecret = getSecret("SALESFORCE_CLIENT_SECRET");
-  if (!clientId || !clientSecret) return null;
+  if (!clientId) return null;
 
-  const authUrl = getSecret("SALESFORCE_AUTH_URL") || "https://login.salesforce.com";
+  const authUrl = (getSecret("SALESFORCE_AUTH_URL") || "https://login.salesforce.com").replace(/\/$/, "");
+
+  const params = new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: clientId,
+    refresh_token: refreshToken,
+  });
+  if (clientSecret) params.set("client_secret", clientSecret);
 
   const res = await fetch(`${authUrl}/services/oauth2/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "refresh_token",
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-    }),
+    body: params,
   });
 
   if (!res.ok) return null;
 
   const data = await res.json() as {
     access_token: string;
+    refresh_token?: string;
     instance_url?: string;
+    expires_in?: number;
   };
 
   return {
     accessToken: data.access_token,
+    refreshToken: data.refresh_token ?? refreshToken,
     instanceUrl: data.instance_url ?? instanceUrl ?? null,
-    expiresAt: null,
+    expiresAt: data.expires_in
+      ? new Date(Date.now() + data.expires_in * 1000).toISOString()
+      : null,
   };
 }
 

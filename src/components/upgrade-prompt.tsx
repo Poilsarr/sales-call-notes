@@ -3,16 +3,15 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useUser } from "@clerk/nextjs";
-import { initializePaddle } from "@paddle/paddle-js";
-import { Zap, Crown, X, Loader2, CheckCircle } from "lucide-react";
+import { initializePaddle, type Paddle } from "@paddle/paddle-js";
+import { startBillingCheckout } from "@/lib/start-billing-checkout";
+import { Crown, X, Loader2, CheckCircle } from "lucide-react";
 import type { FeatureId, PlanTier } from "@/lib/plans";
 import {
-  priceIdForCycle,
   tierForFeature,
   tierHasFeature,
   planCoversFeature,
   UPGRADE_PLAN_META,
-  type BillingCycle,
   type UpgradePlanTier,
   type UpgradePriceIds,
 } from "@/lib/pricing-tiers";
@@ -24,138 +23,86 @@ interface UpgradePromptProps {
   minimal?: boolean;
   /** ponytail: SSR-resolved plan from server component, avoids the ~100ms flash where the banner shows before the client-side /api/billing fetch lands. Used by parent to pass user.plan straight from DB. */
   serverPlan?: PlanTier;
-  /**
-   * Real Paddle price IDs resolved server-side. This client component must
-   * NEVER read process.env.PADDLE_* (undefined in the browser bundle) or
-   * import lib/plans.ts (its requirePriceId() falls back to placeholder IDs
-   * like `pri_pro_monthly` that don't exist in Paddle). Server-component
-   * consumers inject the real IDs here; when absent, the component resolves
-   * them from the server (GET /api/billing/debug → mappedPriceIds) at
-   * checkout time so a placeholder ID can never reach Paddle.
-   */
   priceIds?: UpgradePriceIds;
 }
 
-export default function UpgradePrompt({ feature, featureName, onClose, minimal, serverPlan, priceIds }: UpgradePromptProps) {
+export default function UpgradePrompt({ feature, featureName, onClose, minimal, serverPlan }: UpgradePromptProps) {
   const { user } = useUser();
   // ponytail: prefer serverPlan (no flash) over the client-fetched plan when available.
   const [currentPlan, setCurrentPlan] = useState<PlanTier>(serverPlan ?? "free");
   const [upgrading, setUpgrading] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
-  const [paddle, setPaddle] = useState<any>(null);
+  const [paddle, setPaddle] = useState<Paddle | null>(null);
   const [paddleError, setPaddleError] = useState(false);
   const isProcessing = useRef(false);
-  const serverPriceIds = useRef<UpgradePriceIds | null>(null);
 
   useEffect(() => {
     const clientToken = process.env.NEXT_PUBLIC_PADDLE_CLIENT_KEY || "";
-    initializePaddle({
+    if (!clientToken) setPaddleError(true);
+    else initializePaddle({
       environment: clientToken.startsWith("live_") ? "production" : "sandbox",
       token: clientToken,
+      eventCallback: (event) => {
+        if (event.name === "checkout.closed" || event.name === "checkout.error") {
+          isProcessing.current = false;
+          setUpgrading(null);
+          if (event.name === "checkout.error") setPaddleError(true);
+        }
+      },
     }).then(paddleInstance => {
       if (paddleInstance) setPaddle(paddleInstance);
+      else setPaddleError(true);
     }).catch(err => {
       console.error("Paddle initialization failed:", err);
       setPaddleError(true);
     });
 
     if (user?.id) {
-      fetch(`/api/billing?userId=${user.id}`)
-        .then(r => r.json())
-        .then(d => setCurrentPlan(d.plan || "free"))
+      fetch("/api/billing")
+        .then(r => r.ok ? r.json() : null)
+        .then(d => { if (d?.plan) setCurrentPlan(d.plan); })
         .catch(() => {});
     }
   }, [user?.id]);
-
-  // ponytail: real Paddle price IDs are server-only env vars — undefined in
-  // the browser bundle, and lib/plans.ts falls back to placeholder IDs that
-  // don't exist in Paddle. Resolve the real IDs from the server instead,
-  // preferring a server-injected priceIds prop (for server-component
-  // consumers) and falling back to a lazy, cached fetch of
-  // /api/billing/debug's mappedPriceIds at checkout time.
-  const resolvePriceId = useCallback(
-    async (tier: UpgradePlanTier, cycle: BillingCycle): Promise<string | null> => {
-      if (priceIds) return priceIdForCycle(priceIds, tier, cycle);
-      if (!serverPriceIds.current) {
-        try {
-          const res = await fetch("/api/billing/debug", { cache: "no-store" });
-          if (!res.ok) return null;
-          const data = await res.json();
-          const mapped = data?.mappedPriceIds;
-          if (
-            mapped &&
-            mapped.pro?.length === 2 &&
-            mapped.business?.length === 2
-          ) {
-            serverPriceIds.current = {
-              proMonth: mapped.pro[0],
-              proYear: mapped.pro[1],
-              businessMonth: mapped.business[0],
-              businessYear: mapped.business[1],
-            };
-          } else {
-            return null;
-          }
-        } catch {
-          return null;
-        }
-      }
-      return priceIdForCycle(serverPriceIds.current, tier, cycle);
-    },
-    [priceIds]
-  );
 
   const openCheckout = useCallback(async (targetPlan: UpgradePlanTier) => {
     if (!paddle || paddleError || !user?.id || isProcessing.current) return;
 
     isProcessing.current = true;
     setUpgrading(targetPlan);
-
-    // Month/year per billing cycle — mirrors pricing-client's priceIdForCycle.
-    const priceId = await resolvePriceId(targetPlan, "monthly");
-    if (!priceId) {
+    try {
+      const checkout = await startBillingCheckout(targetPlan, "monthly");
+      if (!checkout) {
+        isProcessing.current = false;
+        setUpgrading(null);
+        return;
+      }
+      paddle.Checkout.open({
+        items: [{ priceId: checkout.priceId, quantity: 1 }],
+        ...(checkout.customerId
+          ? { customer: { id: checkout.customerId } }
+          : user.primaryEmailAddress?.emailAddress
+            ? { customer: { email: user.primaryEmailAddress.emailAddress } }
+            : {}),
+        customData: { checkoutId: checkout.checkoutId, feature },
+        settings: {
+          displayMode: "overlay",
+          theme: "dark",
+          successUrl: `${window.location.origin}/welcome`,
+        },
+      });
+    } catch (error) {
+      console.error("Paddle checkout failed:", error);
       isProcessing.current = false;
       setUpgrading(null);
       setPaddleError(true);
-      return;
     }
-    
-    const redirectToWelcome = () => {
-      isProcessing.current = false;
-      window.location.href = "/welcome";
-    };
-    
-    paddle.Checkout.open({
-      items: [{ priceId, quantity: 1 }],
-      customData: { userId: user.id, clerkUserId: user.id, feature },
-      settings: {
-        displayMode: "overlay",
-        theme: "dark",
-        successUrl: `${window.location.origin}/welcome`,
-      },
-      onSuccess: redirectToWelcome,
-      onCheckoutCompleted: redirectToWelcome,
-      onClose: () => {
-        isProcessing.current = false;
-        setUpgrading(null);
-      },
-    });
-  }, [paddle, user?.id, feature, paddleError, resolvePriceId]);
+  }, [paddle, user, feature, paddleError]);
 
   const neededPlan = tierForFeature(feature);
 
   // ponytail: if the user's current plan already includes this feature, render nothing — the prompt is a "this needs plan X" banner, not a "you're amazing" widget. Skipping the render keeps paid users out of the funnel.
   if (currentPlan && planCoversFeature(currentPlan, feature)) {
     return null;
-  }
-
-  if (success) {
-    return (
-      <div className="p-6 rounded-2xl bg-green-500/10 border border-green-500/20 text-center">
-        <CheckCircle className="w-10 h-10 text-green-400 mx-auto mb-3" />
-        <p className="text-sm font-medium text-green-400">Upgraded successfully!</p>
-      </div>
-    );
   }
 
   if (minimal) {
@@ -183,7 +130,7 @@ export default function UpgradePrompt({ feature, featureName, onClose, minimal, 
         ) : (
           <button
             onClick={() => openCheckout(neededPlan)}
-            disabled={upgrading !== null}
+            disabled={!paddle || upgrading !== null}
             className="px-3 py-1 bg-yellow-500 text-black rounded-full text-[10px] font-bold hover:bg-yellow-400 transition disabled:opacity-50"
           >
             {upgrading ? <Loader2 className="w-3 h-3 animate-spin" /> : `Upgrade - $${UPGRADE_PLAN_META[neededPlan].priceCents / 100}/mo`}
@@ -247,7 +194,7 @@ export default function UpgradePrompt({ feature, featureName, onClose, minimal, 
                   ) : (
                     <button
                       onClick={(e) => { e.stopPropagation(); openCheckout(tier); }}
-                      disabled={upgrading === tier}
+                      disabled={!paddle || upgrading !== null}
                       className="mt-3 w-full py-2 rounded-full bg-[#F26522] text-white text-xs font-semibold hover:bg-[#e05a1a] transition disabled:opacity-50">
                       {upgrading === tier ? <Loader2 className="w-3 h-3 animate-spin mx-auto" /> : `Choose ${plan.name}`}
                     </button>

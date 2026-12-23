@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import PricingClient from "@/components/pricing-client";
 import { buildTiers } from "@/lib/pricing-tiers";
+import { assertPriceIdsConfigured } from "@/lib/plans";
 import Nav from "@/components/nav";
 
 export const metadata = {
@@ -28,6 +29,15 @@ export default async function PricingPage() {
   // Normalize: Vercel uses "XX" for unknown/Tor; only forward real codes.
   const initialCountry =
     country && country.length === 2 && country !== "XX" ? country : null;
+
+  // Fail loudly server-side when price IDs are missing, but keep the public
+  // page rendering: buildTiers gets empty IDs and the client shows its
+  // "Pricing unavailable" error state instead of crashing.
+  try {
+    assertPriceIdsConfigured();
+  } catch (err) {
+    console.error("[pricing] Paddle price IDs not configured:", (err as Error)?.message || err);
+  }
 
   const tiers = buildTiers({
     proMonth: process.env.PADDLE_PRO_PRICE_ID || "",

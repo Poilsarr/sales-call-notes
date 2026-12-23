@@ -40,6 +40,25 @@ export const TranscriptViewer = forwardRef<TranscriptViewerHandle, TranscriptVie
     return picked.length > 0 ? picked : null;
   }, [rangeStart, rangeEnd, segments]);
 
+  const downloadTranscript = () => {
+    const toDownload = selectedSnippet && selectedSnippet.length > 0 ? selectedSnippet : segments;
+    if (toDownload.length === 0) {
+      toast.error('Nothing to download yet.');
+      return;
+    }
+    const lines = toDownload.map(
+      (s) => `[${formatTime(s.timestamp)}] ${s.speaker}: ${s.text}`
+    );
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = selectedSnippet ? 'transcript-snippet.txt' : 'transcript.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Downloaded ${toDownload.length} turn${toDownload.length === 1 ? '' : 's'}`);
+  };
+
   const copySnippet = async () => {
     if (!selectedSnippet || selectedSnippet.length === 0) return;
     const start = selectedSnippet[0].timestamp;
@@ -118,7 +137,13 @@ export const TranscriptViewer = forwardRef<TranscriptViewerHandle, TranscriptVie
               className="pl-9 pr-4 py-2 bg-zinc-800 border border-zinc-700 rounded-lg text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 w-48"
             />
           </div>
-          <button className="p-2 hover:bg-zinc-800 rounded-lg transition-colors">
+          <button
+            onClick={downloadTranscript}
+            disabled={segments.length === 0}
+            title={segments.length === 0 ? 'Nothing to download yet' : 'Download transcript (.txt)'}
+            aria-label="Download transcript"
+            className="p-2 hover:bg-zinc-800 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          >
             <Download className="w-4 h-4 text-zinc-400" />
           </button>
         </div>

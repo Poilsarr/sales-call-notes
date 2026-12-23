@@ -361,7 +361,7 @@ function SettingsContent({ user }: { user: ReturnType<typeof useUser>["user"] })
                           <div className="text-sm text-white/40">{user?.primaryEmailAddress?.emailAddress}</div>
                         </div>
                         <a
-                          href="/user-profile"
+                          href="/settings?tab=general"
                           className="ml-auto px-4 py-2 rounded-full bg-white/5 border border-white/10 text-white/70 text-xs font-medium hover:bg-white/10 hover:text-white transition flex items-center gap-2"
                         >
                           Edit profile <ExternalLink className="w-3 h-3" />

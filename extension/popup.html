@@ -142,6 +142,8 @@
       background: linear-gradient(135deg, #4f46e5 0%, #6d28d9 100%);
     }
     .header-link {
+      background: none;
+      border: 0;
       font-size: 11px;
       color: var(--text-dim);
       text-decoration: none;
@@ -348,7 +350,7 @@
         <span class="badge-tier badge-guest" id="planBadge">FREE</span>
       </div>
     </div>
-    <span class="header-link" id="headerSettings">Dashboard ↗</span>
+    <button type="button" class="header-link" id="headerSettings">Dashboard ↗</button>
   </div>
 
   <!-- Auth Card -->
@@ -403,6 +405,10 @@
   <!-- Meeting In-Popup Record Action (shows when on Meet/Teams/Zoom) -->
   <button class="btn hidden" id="popupRecordBtn" style="background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: #fff; margin-bottom: 9px; box-shadow: 0 4px 14px rgba(239, 68, 68, 0.4);">
     <span id="popupRecordBtnText">● Record Call</span>
+  </button>
+
+  <button type="button" class="btn btn-glass hidden" id="viewLiveTranscript" style="margin-bottom: 9px;">
+    View Live Transcript ↗
   </button>
 
   <!-- Primary Flagship Action -->

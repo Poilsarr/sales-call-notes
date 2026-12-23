@@ -1,4 +1,5 @@
 export type CRMCall = {
+  id?: string;
   filename: string;
   createdAt: Date;
   transcript: string | null;

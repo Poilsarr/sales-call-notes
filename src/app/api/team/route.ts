@@ -5,6 +5,7 @@ import { getUserByClerkId } from '@/lib/get-user';
 import { requireRole } from '@/lib/rbac';
 import { logAuditAction } from '@/lib/audit-logger';
 import { getPlan } from '@/lib/plans';
+import { Prisma } from '@prisma/client';
 
 export async function GET() {
   try {
@@ -100,7 +101,7 @@ export async function POST(req: Request) {
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const { email } = await req.json();
-    if (!email) return NextResponse.json({ error: 'Email is required' }, { status: 400 });
+    if (typeof email !== 'string' || !email) return NextResponse.json({ error: 'Email is required' }, { status: 400 });
 
     const inviter = await getUserByClerkId(userId);
 
@@ -111,73 +112,89 @@ export async function POST(req: Request) {
       }
     }
 
-    const targetUser = await prisma.user.findUnique({ where: { email } });
-    if (!targetUser) {
-      return NextResponse.json({ error: 'User not found — they need to sign up first' }, { status: 404 });
-    }
+    type InviteOutcome =
+      | { ok: true; teamId: string; targetUserId: string }
+      | { ok: false; status: 403 | 404 | 409; error: string };
 
-    if (targetUser.teamId) {
-      return NextResponse.json({ error: 'User is already on a team' }, { status: 409 });
-    }
+    const outcome = await prisma.$transaction(async (client): Promise<InviteOutcome> => {
+      const freshInviter = await client.user.findUnique({ where: { id: inviter.id } });
+      if (!freshInviter || freshInviter.teamId !== inviter.teamId || freshInviter.teamRole !== inviter.teamRole) {
+        return { ok: false, status: 409, error: 'Team membership changed. Please retry.' };
+      }
+      const targetUser = await client.user.findUnique({ where: { email } });
+      if (!targetUser) {
+        return { ok: false, status: 404, error: 'User not found — they need to sign up first' };
+      }
+      if (targetUser.teamId) return { ok: false, status: 409, error: 'User is already on a team' };
+      if (targetUser.id === inviter.id) return { ok: false, status: 409, error: 'You cannot invite yourself' };
 
-    const plan = ((inviter.plan as string | undefined) ?? 'FREE').toLowerCase();
-    const limit = getPlan(plan).teamMemberLimit;
-    if (typeof limit === 'number') {
-      const currentSeats = inviter.teamId
-        ? await prisma.user.count({ where: { teamId: inviter.teamId } })
-        : 1;
-      if (currentSeats + 1 > limit) {
-        return NextResponse.json(
-          {
+      const team = freshInviter.teamId
+        ? await client.team.findUnique({ where: { id: freshInviter.teamId }, include: { owner: { select: { plan: true } } } })
+        : null;
+      const ownerPlan = team?.owner.plan ?? freshInviter.plan ?? "FREE";
+      const limit = getPlan(ownerPlan).teamMemberLimit;
+      if (typeof limit === 'number') {
+        const currentSeats = inviter.teamId
+          ? await client.user.count({ where: { teamId: inviter.teamId } })
+          : 1;
+        if (currentSeats + 1 > limit) {
+          return {
+            ok: false,
+            status: 403,
             error:
               limit === 1
                 ? 'Team workspaces are a Pro feature. Upgrade to Pro to invite up to 5 members.'
                 : 'You\'ve reached the Pro limit of 5 members. Upgrade to Business for unlimited seats, or remove a member first.',
-          },
-          { status: 403 },
-        );
+          };
+        }
       }
+
+      let teamId = team?.id;
+      if (!teamId) {
+        const newTeam = await client.team.create({
+          data: {
+            name: `${inviter.name ?? inviter.email}'s Team`,
+            slug: `team-${inviter.id}`,
+            ownerId: inviter.id,
+          },
+        });
+        teamId = newTeam.id;
+        await client.user.update({
+          where: { id: inviter.id },
+          data: { teamId, teamRole: 'ADMIN' },
+        });
+        // ponytail: backfill calls uploaded before the user joined a team so
+        // they aren't orphaned from the scorecard (call.teamId was null).
+        // We associate them with the team but do NOT auto-share them
+        // (sharedWithTeam stays false) to respect prior privacy intent —
+        // explicit sharing is a separate user action.
+        await client.call.updateMany({
+          where: { userId: inviter.id, teamId: null },
+          data: { teamId },
+        });
+      }
+
+      await client.user.update({
+        where: { id: targetUser.id },
+        data: { teamId, teamRole: 'MEMBER' },
+      });
+      // ponytail: same backfill for the invited member's pre-team calls.
+      // Associate with team only; do not auto-share (privacy-preserving).
+      await client.call.updateMany({
+        where: { userId: targetUser.id, teamId: null },
+        data: { teamId },
+      });
+
+      return { ok: true, teamId, targetUserId: targetUser.id };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    if (!outcome.ok) {
+      return NextResponse.json({ error: outcome.error }, { status: outcome.status });
     }
 
-    let team = inviter.teamId
-      ? await prisma.team.findUnique({ where: { id: inviter.teamId } })
-      : null;
+    const team = { id: outcome.teamId };
 
-    if (!team) {
-      team = await prisma.team.create({
-        data: {
-          name: `${inviter.name ?? inviter.email}'s Team`,
-          slug: `team-${inviter.id}`,
-          ownerId: inviter.id,
-        },
-      });
-      await prisma.user.update({
-        where: { id: inviter.id },
-        data: { teamId: team.id, teamRole: 'ADMIN' },
-      });
-      // ponytail: backfill calls uploaded before the user joined a team so
-      // they aren't orphaned from the scorecard (call.teamId was null).
-      // We associate them with the team but do NOT auto-share them
-      // (sharedWithTeam stays false) to respect prior privacy intent —
-      // explicit sharing is a separate user action.
-      await prisma.call.updateMany({
-        where: { userId: inviter.id, teamId: null },
-        data: { teamId: team.id },
-      });
-    }
-
-    await prisma.user.update({
-      where: { id: targetUser.id },
-      data: { teamId: team.id, teamRole: 'MEMBER' },
-    });
-    // ponytail: same backfill for the invited member's pre-team calls.
-    // Associate with team only; do not auto-share (privacy-preserving).
-    await prisma.call.updateMany({
-      where: { userId: targetUser.id, teamId: null },
-      data: { teamId: team.id },
-    });
-
-    await logAuditAction(inviter.id, 'INVITE_MEMBER', targetUser.id, 'User', { teamId: team.id, email: email });
+    await logAuditAction(inviter.id, 'INVITE_MEMBER', outcome.targetUserId, 'User', { teamId: team.id, email: email });
 
     const updatedTeam = await prisma.team.findUnique({
       where: { id: team.id },
@@ -195,6 +212,9 @@ export async function POST(req: Request) {
       slug: updatedTeam?.slug,
     });
   } catch (error: any) {
+    if (error?.code === 'P2034' || error?.code === 'P2002') {
+      return NextResponse.json({ error: 'Team membership changed. Please retry.' }, { status: 409 });
+    }
     console.error('Team POST error:', error?.message);
     return NextResponse.json({ error: 'Failed to invite member' }, { status: 500 });
   }
@@ -209,7 +229,6 @@ export async function DELETE(req: Request) {
     if (!memberId) return NextResponse.json({ error: 'memberId is required' }, { status: 400 });
 
     const user = await getUserByClerkId(userId);
-
     if (user.teamId) {
       const { allowed } = await requireRole(userId, user.teamId, "ADMIN");
       if (!allowed) {
@@ -220,6 +239,8 @@ export async function DELETE(req: Request) {
     if (memberId === user.id) {
       return NextResponse.json({ error: 'Cannot remove yourself' }, { status: 400 });
     }
+
+    if (!user.teamId) return NextResponse.json({ error: 'You are not on a team' }, { status: 404 });
 
     const targetUser = await prisma.user.findUnique({ where: { id: memberId } });
     if (!targetUser || targetUser.teamId !== user.teamId) {

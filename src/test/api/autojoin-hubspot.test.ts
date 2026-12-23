@@ -115,6 +115,9 @@ describe("HubSpot syncCall note deep-link", () => {
     mockRefreshToken.mockResolvedValue("test-token");
     const bodies: Array<Record<string, { hs_note_body?: string }>> = [];
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/crm/v3/objects/contacts/search")) {
+        return Response.json({ results: [] });
+      }
       if (String(url).endsWith("/crm/v3/objects/contacts")) {
         return { ok: true, json: async () => ({ id: "contact-1" }) } as Response;
       }
@@ -129,7 +132,7 @@ describe("HubSpot syncCall note deep-link", () => {
     const svc = new HubSpotService("team-1");
     await svc.syncCall(baseCall("call_123"));
 
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     const noteBody = bodies[0]?.properties?.hs_note_body ?? "";
     expect(noteBody).toContain("CALL LOG");
     expect(noteBody).toContain("Discovery call went well.");
@@ -144,6 +147,9 @@ describe("HubSpot syncCall note deep-link", () => {
     mockRefreshToken.mockResolvedValue("test-token");
     let captured = "";
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/crm/v3/objects/contacts/search")) {
+        return Response.json({ results: [] });
+      }
       if (String(url).endsWith("/crm/v3/objects/contacts")) {
         return { ok: true, json: async () => ({ id: "contact-1" }) } as Response;
       }

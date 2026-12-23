@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import prisma from "@/lib/prisma";
 import { getUserByClerkId } from "@/lib/get-user";
 import { requireRole } from "@/lib/rbac";
+import { checkFeatureAccess } from "@/lib/entitlements";
 import { getSecret } from "@/lib/secrets";
 import { getAppUrl } from "@/lib/app-url";
 import {
@@ -99,6 +100,13 @@ export async function GET(req: NextRequest) {
       return NextResponse.redirect(new URL("/integrations?error=invalid_nonce", appUrl));
     }
     cookieStore.delete("oauth_slack");
+
+    if (!isDevSandboxEnabled()) {
+      const gate = await checkFeatureAccess(userId, "slack_integration");
+      if (!gate.allowed) {
+        return NextResponse.redirect(new URL(gate.upgradeUrl ?? "/pricing", appUrl));
+      }
+    }
 
     const user = await getUserByClerkId(userId);
 

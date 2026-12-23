@@ -25,8 +25,10 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -73,7 +75,7 @@ const ALLOWED_HOST_PERMISSIONS = new Set([
   "https://teams.cloud.microsoft/*",
   "https://teams.live.com/*",
   "https://*.zoom.us/*",
-  "https://usegauge.vercel.app/*",
+  "https://www.havegauge.in/*",
   "http://localhost/*",
   "http://127.0.0.1/*",
   "http://localhost:*/*",
@@ -335,6 +337,7 @@ function main() {
   mkdirSync(DIST_DIR, { recursive: true });
   const outName = `gauge-extension-${manifest.version}.zip`;
   const outPath = path.join(DIST_DIR, outName);
+  rmSync(outPath, { force: true });
 
   let zipped = false;
   try {
@@ -346,7 +349,7 @@ function main() {
     zipped = existsSync(outPath);
     check("system `zip` produced archive", zipped);
   } catch {
-    check("system `zip` produced archive", false, "`zip` binary unavailable — using list-files fallback");
+    console.warn("  zip command failed — using built-in archive writer");
   }
 
   if (!zipped) {
@@ -375,16 +378,15 @@ function main() {
   // Built from a staging dir with the stripped manifest so the dev zip and
   // public/ downloads keep working unchanged. See buildStoreManifest().
   const storeManifest = buildStoreManifest(manifest);
-  const storeDir = path.join(DIST_DIR, ".store-staging");
-  mkdirSync(storeDir, { recursive: true });
-  const excludeFromManifest = (m) => files.filter((f) => !STORE_EXCLUDE.has(f));
-  for (const rel of excludeFromManifest(storeManifest)) {
+  const storeDir = mkdtempSync(path.join(DIST_DIR, ".store-staging-"));
+  for (const rel of files.filter((file) => !STORE_EXCLUDE.has(file))) {
     const dest = path.join(storeDir, rel);
     mkdirSync(path.dirname(dest), { recursive: true });
     copyFileSync(path.join(EXT_DIR, rel), dest);
   }
   writeFileSync(path.join(storeDir, "manifest.json"), JSON.stringify(storeManifest, null, 2) + "\n");
   const storeOutPath = path.join(DIST_DIR, `gauge-extension-store-${manifest.version}.zip`);
+  rmSync(storeOutPath, { force: true });
   let storeZipped = false;
   try {
     execFileSync("zip", ["-r", "-X", storeOutPath, ".", "-x", "*.test.*", "node_modules/*", ".DS_Store", "*/.DS_Store"], {
@@ -398,8 +400,11 @@ function main() {
       writeStoredZip(staged.map((f) => path.join(storeDir, f)), storeDir, storeOutPath);
       storeZipped = existsSync(storeOutPath);
     } catch {}
+  } finally {
+    rmSync(storeDir, { recursive: true, force: true });
   }
   check("store variant zip written", storeZipped);
+  if (!storeZipped) process.exit(1);
   if (storeZipped) {
     const sBytes = statSync(storeOutPath).size;
     const sSha = createHash("sha256").update(readFileSync(storeOutPath)).digest("hex").slice(0, 16);
@@ -409,13 +414,13 @@ function main() {
   // Mirror package to public/ for web app direct download
   const publicDir = path.join(ROOT, "public");
   if (existsSync(publicDir)) {
-    try {
-      copyFileSync(outPath, path.join(publicDir, "gauge-extension-1.0.0.zip"));
-      copyFileSync(outPath, path.join(publicDir, "gauge-extension.zip"));
-    } catch {}
+    copyFileSync(outPath, path.join(publicDir, "gauge-extension-1.0.0.zip"));
+    copyFileSync(outPath, path.join(publicDir, "gauge-extension.zip"));
   }
 
   console.log(`\ngauge: ok → ${path.relative(ROOT, outPath)} (${files.length} files, ${bytes} bytes, sha256:${sha}…)`);
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

@@ -1,6 +1,6 @@
 /**
  * Gauge Extension - Web Bridge Content Script
- * Runs on https://usegauge.vercel.app/*
+ * Runs on https://www.havegauge.in/* and the supported local dev origins.
  *
  * Facilitates zero-friction auth synchronization between the web app
  * (Clerk session) and the Chrome Extension background service worker.

@@ -30,6 +30,7 @@ import { HubSpotService } from '@/services/crm/hubspot';
 import { normalizeCompetitorName } from '@/lib/competitor-watchlist';
 import { SalesforceService } from '@/services/crm/salesforce';
 import { logAuditAction } from '@/lib/audit-logger';
+import { getPlan, hasFeature } from '@/lib/plans';
 import { refreshIntegrationToken } from '@/lib/integrations/token-refresh';
 import { decryptConfig } from '@/lib/integrations/config-crypto';
 import { isTrustedBlobUrl } from '@/lib/blob-url';
@@ -304,6 +305,12 @@ export async function POST(req: Request) {
           captureQuotaEvent(error, "analyze/transcribe");
           return quotaErrorResponse();
         }
+        if (msg.includes('TRANSCRIPTION_FILE_TOO_LARGE_UNCONVERTED')) {
+          return NextResponse.json(
+            { error: msg.slice(0, 300), code: 'TRANSCRIPTION_FILE_TOO_LARGE_UNCONVERTED' },
+            { status: 413 },
+          );
+        }
         if (msg.includes('401') || msg.includes('Unauthorized') || msg.includes('Incorrect API key') || causeMsg.includes('401')) {
           return NextResponse.json({ error: 'AI provider API key is invalid or expired. Check OPENAI_API_KEY and GROQ_API_KEY — or your saved keys under Settings → API Keys → Bring your own AI keys.' }, { status: 500 });
         }
@@ -322,23 +329,27 @@ export async function POST(req: Request) {
     console.log(`Transcription succeeded, length: ${transcription.text.length}, confidence: ${transcription.confidence}`);
 
     // 2.5 Diarization (Identify Speakers)
+    // ROCKSOLID: `diarization` is surfaced in the response so the pause-gap
+    // heuristic fallback is never silent — "live" only when Deepgram ran.
+    let diarization: "live" | "fallback" = "fallback";
     let speakerLabels: Array<{ label: string; segments: Array<{ speaker: string; start: number; end: number }> }> = [];
+    let diarizationTempPath: string | null = null;
     try {
       if (getSecret("DIARIZATION_PROVIDER") !== "deepgram" || !getSecret("DEEPGRAM_API_KEY")) {
         throw new Error('Diarization not configured (set DIARIZATION_PROVIDER=deepgram and DEEPGRAM_API_KEY)');
       }
-      const tempPath = path.join(os.tmpdir(), `diarize_${Date.now()}.wav`);
-      await fs.writeFile(tempPath, buffer);
-      
+      diarizationTempPath = path.join(os.tmpdir(), `diarize_${Date.now()}.wav`);
+      await fs.writeFile(diarizationTempPath, buffer);
+
       const diarizationService = new DiarizationService();
-      const diarizationResult = await diarizationService.diarize(tempPath);
-      
+      const diarizationResult = await diarizationService.diarize(diarizationTempPath);
+
       speakerLabels = diarizationResult.speakers.map(s => ({
         label: s.label,
         segments: s.segments
       }));
-      
-      await fs.unlink(tempPath);
+
+      diarization = "live";
       console.log('Diarization complete');
     } catch (e: any) {
       console.log(`Diarization skipped: ${e?.message}. Using Whisper pause-based speaker detection`);
@@ -359,6 +370,12 @@ export async function POST(req: Request) {
           return acc;
         }, []);
         console.log(`Fallback diarization produced ${speakerLabels.length} speakers`);
+      }
+    } finally {
+      // ROCKSOLID: temp wav is removed on every path (previously only on
+      // Deepgram success — a throw leaked the file in /tmp).
+      if (diarizationTempPath) {
+        try { await fs.unlink(diarizationTempPath); } catch { /* already gone */ }
       }
     }
 
@@ -718,13 +735,18 @@ export async function POST(req: Request) {
       });
     }
 
-    if (user.teamId) {
+    // ROCKSOLID: auto-CRM outcomes are surfaced, not swallowed — success
+    // stamps crmSynced (mirrors the manual sync-crm path), per-provider
+    // failures land in crmErrors without failing the call.
+    const crmErrors: string[] = [];
+    if (user.teamId && hasFeature(getPlan(user.plan ?? "free"), "crm_sync")) {
       try {
         const crmIntegrations = await prisma.integration.findMany({
           where: { teamId: user.teamId, enabled: true, provider: { in: ["hubspot", "salesforce"] } },
         });
         if (crmIntegrations.length > 0) {
           const crmCall = {
+            id: call.id,
             filename: fileName,
             createdAt: call.createdAt,
             transcript: finalTranscriptWithSpeakers,
@@ -738,9 +760,12 @@ export async function POST(req: Request) {
             try {
               const provider = integration.provider as "hubspot" | "salesforce";
               let result: Record<string, string>;
+              let recordId: string;
               if (provider === "hubspot") {
                 const service = new HubSpotService(user.teamId);
-                result = await service.syncCall(crmCall);
+                const synced = await service.syncCall(crmCall);
+                result = synced;
+                recordId = synced.dealId;
               } else {
                 // Legacy plaintext passes through; encrypted envelopes are
                 // decrypted. decryptConfig never throws — on failure treat as
@@ -748,16 +773,33 @@ export async function POST(req: Request) {
                 const rawConfig = integration.config ? decryptConfig(integration.config) : null;
                 const config = rawConfig ? JSON.parse(rawConfig) : {};
                 const service = new SalesforceService(user.teamId, config.instanceUrl || null);
-                result = await service.syncCall(crmCall);
+                const synced = await service.syncCall(crmCall);
+                result = synced;
+                recordId = synced.opportunityId;
               }
+              if (!recordId) throw new Error("CRM provider returned no record ID");
               await logAuditAction(user.id, "CRM_SYNC", call.id, "Call", { provider, result });
-            } catch (err) {
+              try {
+                await prisma.call.update({
+                  where: { id: call.id },
+                  data: {
+                    crmSynced: true,
+                    crmProvider: provider,
+                    crmRecordId: recordId,
+                  },
+                });
+              } catch (updErr: any) {
+                console.warn(`CRM sync succeeded for ${provider} but crmSynced stamp failed (non-fatal): ${updErr?.message}`);
+              }
+            } catch (err: any) {
               console.error(`CRM auto-sync failed for ${integration.provider} (non-fatal):`, err);
+              crmErrors.push(`${integration.provider}: ${String(err?.message || err).slice(0, 200)}`);
             }
           }
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error("CRM auto-sync setup failed (non-fatal):", err);
+        crmErrors.push(`crm: ${String(err?.message || err).slice(0, 200)}`);
       }
     }
 
@@ -820,6 +862,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       id: call.id,
+      callId: call.id,
       summary: analysisResult.executiveSummary || correctedText.slice(0, 500),
       actionItems: analysisResult.actionItems || [],
       keyDecisions: analysisResult.commitments || [],
@@ -830,7 +873,12 @@ export async function POST(req: Request) {
       corrections,
       detectedLanguage: transcription.language,
       transcriptionConfidence: transcription.confidence,
-      analysisAvailable: true,
+      // ROCKSOLID: honest availability — degraded analysis (provider/parse
+      // failure) persists the Call but must not claim analysisAvailable.
+      analysisAvailable: !analysisDegraded,
+      ...(analysisDegraded ? { analysisDegraded: true } : {}),
+      diarization,
+      crmErrors,
       competitorsMentioned: competitors,
       speakerMetrics: callAnalytics.speakerMetrics,
       interruptions: callAnalytics.interruptions,

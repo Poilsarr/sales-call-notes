@@ -125,15 +125,28 @@ export class AnalysisService {
 
   private parseResponse(response: any, segments?: TranscriptionSegment[]): CallAnalysis {
     const content = response.choices?.[0]?.message?.content;
-    if (!content) {
-      return this.normalizeAnalysis({});
+    if (!content || typeof content !== 'string' || !content.trim()) {
+      // ROCKSOLID: empty content is a provider failure, not a valid empty
+      // analysis. Throw so callers take their degraded path honestly
+      // (analyze route persists + flags analysisAvailable:false) instead of
+      // presenting zeroed defaults as a real analysis.
+      throw new Error('ANALYSIS_PARSE_FAILED: empty response content from analysis provider');
     }
 
     let analysis: Partial<CallAnalysis>;
     try {
       analysis = JSON.parse(content);
-    } catch {
-      analysis = {};
+    } catch (e: any) {
+      // ROCKSOLID: malformed JSON must throw (previously swallowed to {}
+      // → zeroed defaults disguised as real). The OpenAI→Groq overflow in
+      // analyze() gets one retry on the other provider before surfacing.
+      throw new Error(
+        `ANALYSIS_PARSE_FAILED: invalid JSON from analysis provider (${String(e?.message || e).slice(0, 200)})`
+      );
+    }
+
+    if (typeof analysis?.executiveSummary !== 'string' || !analysis.executiveSummary.trim()) {
+      throw new Error('ANALYSIS_PARSE_FAILED: missing executive summary from analysis provider');
     }
 
     if (segments) {

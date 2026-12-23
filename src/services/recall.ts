@@ -81,6 +81,123 @@ export async function createBot({ meetingUrl, title }: CreateBotInput): Promise<
   };
 }
 
+const TRANSCRIPT_FETCH_TIMEOUT_MS = 15_000;
+
+/**
+ * Tolerant transcript extraction (ROCKSOLID): accepts whatever Recall (or a
+ * proxy) actually returns — plain text, JSON with transcript/text fields at
+ * common nesting levels, word arrays, or VTT/SRT caption files — and
+ * returns clean text. Returns "" when nothing recognizable is found so
+ * callers fail honestly instead of fabricating a transcript.
+ */
+export function extractTranscriptText(raw: string): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+
+  // JSON shapes first (an array or object payload).
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      const text = textFromUnknown(parsed);
+      if (text) return text;
+      // Valid JSON but no transcript-shaped fields → fall through to ""
+      // rather than returning raw JSON as if it were a transcript.
+      return "";
+    } catch {
+      // Not JSON after all — treat as text below.
+    }
+  }
+
+  // VTT / SRT caption files: drop headers, cue numbers, timing lines and
+  // inline tags; keep the caption text lines.
+  if (/^WEBVTT/i.test(trimmed) || /-->\s*\d/.test(trimmed)) {
+    const lines = trimmed.split(/\r?\n/);
+    const kept: string[] = [];
+    for (const line of lines) {
+      const l = line.trim();
+      if (!l) continue;
+      if (/^WEBVTT/i.test(l)) continue;
+      if (l.includes("-->")) continue;
+      if (/^\d+$/.test(l)) continue; // cue identifier
+      if (/^NOTE\b/i.test(l)) continue;
+      const clean = l.replace(/<[^>]+>/g, "").trim();
+      if (clean) kept.push(clean);
+    }
+    return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  // Plain text (strip any inline HTML-ish tags defensively).
+  return trimmed.replace(/<[^>]+>/g, " ").replace(/[ \t]{2,}/g, " ").trim();
+}
+
+function textFromUnknown(node: unknown): string {
+  if (typeof node === "string") return node.trim();
+  if (Array.isArray(node)) {
+    const parts = node.map((n) => textFromUnknown(n)).filter(Boolean);
+    return parts.join("\n").trim();
+  }
+  if (node && typeof node === "object") {
+    const obj = node as Record<string, unknown>;
+    // Word-level runs: [{word, speaker?}...] → join words, re-insert a
+    // speaker label when the speaker changes.
+    if (Array.isArray(obj.words) && obj.words.length > 0 && obj.words.every((w) => w && typeof w === "object" && "word" in (w as Record<string, unknown>))) {
+      let out = "";
+      let lastSpeaker: unknown = undefined;
+      for (const w of obj.words as Array<Record<string, unknown>>) {
+        const speaker = w.speaker ?? w.speaker_id ?? w.speakerId;
+        const word = String(w.word ?? "").trim();
+        if (!word) continue;
+        if (speaker !== undefined && lastSpeaker !== undefined && out && speaker !== lastSpeaker) out += "\n";
+        out += (out && !out.endsWith("\n") ? " " : "") + word;
+        lastSpeaker = speaker;
+      }
+      const fromWords = out.trim();
+      if (fromWords) return fromWords;
+    }
+    for (const key of ["transcript", "text", "content", "caption", "captions"]) {
+      const v = obj[key];
+      if (typeof v === "string" && v.trim()) return v.trim();
+      if (Array.isArray(v)) {
+        const t = textFromUnknown(v);
+        if (t) return t;
+      }
+    }
+    for (const key of ["data", "result", "segments", "utterances", "turns", "items", "results", "sentences"]) {
+      const v = obj[key];
+      if (v && typeof v === "object") {
+        const t = textFromUnknown(v);
+        if (t) return t;
+      }
+    }
+  }
+  return "";
+}
+
+/**
+ * Fetch a Recall transcript URL with a bounded timeout and extract text.
+ * Throws on HTTP failure, timeout, or unrecognized/empty content — callers
+ * must treat a throw as "no transcript imported" (never mark the bot done).
+ */
+export async function fetchRecallTranscript(url: string): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TRANSCRIPT_FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) {
+      throw new Error(`Recall transcript fetch failed (${res.status}) for ${url.slice(0, 120)}`);
+    }
+    const raw = await res.text();
+    const text = extractTranscriptText(raw);
+    if (!text) {
+      throw new Error(`Recall transcript at ${url.slice(0, 120)} contained no recognizable transcript text`);
+    }
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Verify the HMAC-SHA256 webhook signature from Recall.
  * Tolerant-false when RECALL_WEBHOOK_SECRET is unconfigured or inputs are missing.

@@ -63,7 +63,7 @@ describe("getUserByClerkId", () => {
     expect(mockGetUser).toHaveBeenCalledWith(clerkId);
     expect(mockUpsert).toHaveBeenCalledWith({
       where: { clerkId },
-      update: { email, name: `User ${clerkId.slice(0, 8)}` },
+      update: { email },
       create: { clerkId, email, name: `User ${clerkId.slice(0, 8)}` },
     });
     expect(mockFindUnique).not.toHaveBeenCalled();
@@ -83,7 +83,7 @@ describe("getUserByClerkId", () => {
     mockUpsert.mockResolvedValueOnce({ id: "cuid_1", clerkId, email: firstEmail } as any);
     await getUserByClerkId(clerkId);
     expect(mockUpsert).toHaveBeenCalledWith(
-      expect.objectContaining({ update: { email: firstEmail, name: `User ${clerkId.slice(0, 8)}` } })
+      expect.objectContaining({ update: { email: firstEmail } })
     );
 
     // Second call with changed email
@@ -99,12 +99,12 @@ describe("getUserByClerkId", () => {
     expect(result2).toEqual(updatedUser);
     expect(mockUpsert).toHaveBeenLastCalledWith({
       where: { clerkId },
-      update: { email: secondEmail, name: `User ${clerkId.slice(0, 8)}` },
+      update: { email: secondEmail },
       create: { clerkId, email: secondEmail, name: `User ${clerkId.slice(0, 8)}` },
     });
   });
 
-  it("P2002 email collision returns existing user, no throw, captures Sentry", async () => {
+  it("rejects an email collision with a different Clerk identity", async () => {
     const clerkId = "user_2new99999999";
     const email = "collision@example.com";
 
@@ -113,40 +113,40 @@ describe("getUserByClerkId", () => {
       primaryEmailAddressId: "email_1",
     });
 
-    const p2002Error: any = new Error("Unique constraint failed on the fields: (`email`)");
-    p2002Error.code = "P2002";
-    p2002Error.meta = { target: ["email"] };
+    const p2002Error = Object.assign(new Error("Unique constraint failed on email"), {
+      code: "P2002",
+      meta: { target: ["email"] },
+    });
     mockUpsert.mockRejectedValue(p2002Error);
 
     const existingUser = { id: "cuid_existing", clerkId: "user_2old00000000", email, name: "Existing" };
-    mockFindUnique.mockResolvedValue(existingUser as any);
+    mockFindUnique.mockImplementation(async ({ where }) => where.email === email ? existingUser : null);
 
-    const result = await getUserByClerkId(clerkId);
-
-    expect(result).toEqual(existingUser);
-    expect(mockUpsert).toHaveBeenCalledTimes(1);
-    expect(mockFindUnique).toHaveBeenCalledWith({ where: { email } });
+    await expect(getUserByClerkId(clerkId)).rejects.toBe(p2002Error);
+    expect(mockFindUnique).toHaveBeenCalledExactlyOnceWith({ where: { clerkId } });
     expect(mockCaptureException).toHaveBeenCalledWith(p2002Error, {
-      tags: { source: "get-user", reason: "P2002-email" },
-      extra: { clerkId, email },
+      tags: { source: "get-user", reason: "P2002" },
+      extra: { clerkId },
     });
   });
 
-  it("P2002 without existing user rethrows", async () => {
+  it.each(["email", "clerkId"])("recovers from a concurrent same-Clerk-ID insert conflicting on %s", async (field) => {
     const clerkId = "user_2new99999999";
     const email = "collision2@example.com";
     mockGetUser.mockResolvedValue({
       emailAddresses: [{ id: "email_1", emailAddress: email }],
       primaryEmailAddressId: "email_1",
     });
-    const p2002Error: any = new Error("Unique constraint failed");
-    p2002Error.code = "P2002";
-    p2002Error.meta = { target: ["email"] };
+    const p2002Error = Object.assign(new Error("Unique constraint failed"), {
+      code: "P2002",
+      meta: { target: [field] },
+    });
     mockUpsert.mockRejectedValue(p2002Error);
-    mockFindUnique.mockResolvedValue(null);
+    const existingUser = { id: "cuid_existing", clerkId, email, name: "Existing" };
+    mockFindUnique.mockResolvedValue(existingUser);
 
-    await expect(getUserByClerkId(clerkId)).rejects.toBe(p2002Error);
-    expect(mockFindUnique).toHaveBeenCalledWith({ where: { email } });
+    await expect(getUserByClerkId(clerkId)).resolves.toEqual(existingUser);
+    expect(mockFindUnique).toHaveBeenCalledExactlyOnceWith({ where: { clerkId } });
     expect(mockCaptureException).not.toHaveBeenCalled();
   });
 
@@ -179,12 +179,27 @@ describe("getUserByClerkId", () => {
     expect(result).toEqual(placeholderUser);
     expect(mockUpsert).toHaveBeenCalledWith({
       where: { clerkId },
-      update: { email: placeholderEmail, name: `User ${clerkId.slice(0, 8)}` },
+      update: {},
       create: { clerkId, email: placeholderEmail, name: `User ${clerkId.slice(0, 8)}` },
     });
     // Should have warned about Clerk API unavailable
     expect(consoleWarnSpy).toHaveBeenCalledWith(expect.stringContaining("[getUserByClerkId] Clerk API unavailable"));
     consoleWarnSpy.mockRestore();
+  });
+
+  it("preserves the existing email and name when Clerk is unavailable", async () => {
+    const clerkId = "user_2existing01";
+    const user = { id: "cuid_2", clerkId, email: "alice@example.com", name: "Alice" };
+    mockGetUser.mockRejectedValue(new Error("Clerk API unavailable"));
+    mockUpsert.mockResolvedValue(user);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      await expect(getUserByClerkId(clerkId)).resolves.toEqual(user);
+      expect(mockUpsert).toHaveBeenCalledWith(expect.objectContaining({ update: {} }));
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("placeholder backfills to real email on next successful Clerk fetch", async () => {
@@ -198,7 +213,7 @@ describe("getUserByClerkId", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     await getUserByClerkId(clerkId);
     expect(mockUpsert).toHaveBeenCalledWith(
-      expect.objectContaining({ update: { email: placeholderEmail, name: `User ${clerkId.slice(0, 8)}` } })
+      expect.objectContaining({ update: {} })
     );
     warnSpy.mockRestore();
     vi.clearAllMocks();
@@ -213,7 +228,7 @@ describe("getUserByClerkId", () => {
     expect(result.email).toBe(realEmail);
     expect(mockUpsert).toHaveBeenCalledWith({
       where: { clerkId },
-      update: { email: realEmail, name: `User ${clerkId.slice(0, 8)}` },
+      update: { email: realEmail },
       create: { clerkId, email: realEmail, name: `User ${clerkId.slice(0, 8)}` },
     });
   });

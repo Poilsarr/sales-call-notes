@@ -1,0 +1,96 @@
+# Gauge reliability handoff and continuation plan
+
+## Start here
+
+**The rebuilt extension opened the live Clerk sign-in form from both Dashboard buttons in Chromium. The production site still serves the old extension ZIP.** The last packaged and browser-tested ZIP is `public/gauge-extension-1.0.0.zip`. It contains the Dashboard fix and predates the latest recording-status edits. Rebuild and retest the package after reviewing those edits.
+
+The task started with the screenshot showing `usegauge.vercel.app/sign-in` timing out after an extension click. The broader goal is to verify Dashboard, paid entitlements, CRM sync, and recording through real user journeys. This handoff supersedes the status and hostname assumptions in the [earlier execution plan](ROCKSOLID-E2E-PLAN.md). That plan remains a useful inventory of features and outstanding work.
+
+The branch is `main`, with `3f95ee7` as the checked-out commit and the observed production revision. The worktree already contained application fixes, tests, ZIP changes, and separate video-pipeline work before this run. Preserve those changes, including the video migration and LinkedIn/X work in shared integration files. No changes from this run were committed or deployed. No payments or CRM test records were created.
+
+## What changed
+
+| Area | Implemented or investigated | Evidence and limits |
+| --- | --- | --- |
+| Extension Dashboard | Both popup Dashboard buttons open `/app`. The separate **View Live Transcript** control keeps `/app/record` for current recordings. The extension, bridge, and package permissions use `www.havegauge.in`. Existing Vercel origins and recap links migrate, and explicitly configured localhost origins are preserved. | Two independent Chromium runs loaded the workspace ZIP, seeded the old origin and stale meeting state, and saw both clicks open the live Clerk form with `/app` as the return path. The live transcript link has focused navigation coverage. Login completion and existing-session navigation still require a test account. |
+| Clerk and legacy links | Confirmed the Vercel alias and canonical domain serve the same deployment. Clerk rejected the Vercel origin with `origin_invalid` and served its form on `www.havegauge.in`. Added host-scoped temporary redirects for `/sign-in`, `/sign-up`, `/extension/connect`, `/app`, `/app/record`, `/app/calls`, and `/app/calls/:id`. Paths and queries are preserved. API, OAuth callback, and localhost behavior is covered. The production smoke workflow now targets the canonical host. | Next's config matcher passed for these routes. The call-detail rule was added after the recorded production build, so include it in the next build and local HTTP check. Production still shows the old alias behavior. [Clerk production-key guidance](https://clerk.com/docs/guides/development/troubleshooting/using-production-keys-in-development) |
+| Account identity | Hardened `getUserByClerkId` so an email collision cannot resolve another Clerk identity's account. Same-identity races can recover, and a Clerk outage cannot overwrite an existing email with a placeholder. | Mocked collision, race, and outage regressions passed. |
+| Extension packaging | Updated the packager to build fresh archives and use a fresh Store staging directory. Importing the manifest transform from a test no longer writes ZIPs. Both public archive aliases matched and passed integrity checks. The Store variant was also built and checked. | The browser-tested public artifact has SHA-256 `3519a271f944ee2e728872b8a87294717e03deee7a86afd35acc277d72b97d44`. The Store build opens the side panel, while the reported Dashboard bug is in the website-download popup. Source changed after the ZIP was built. |
+| Paid checkout and billing | Pricing and the dashboard upgrade prompt now use an authenticated, server-issued checkout reference. Removed the billing sync path that trusted caller-supplied email. Sync reads persisted entitlement. Paddle webhook receipt, subscription state, and API-key revocation commit together. Added handling for lifecycle updates and approved full refunds. Cancellation uses the provider's state, and team invites check the owner's seats in a serializable transaction. Active subscribers go to Billing to manage changes. The welcome screen reports pending confirmation until entitlement exists. | A mocked route-to-route test issues checkout, applies a Paddle event, verifies the paid gate, then checks cancellation and revoked keys. All four configured Paddle prices resolved through read-only quotes. No real checkout, signed delivery from Paddle, subscription change, or database concurrency test was performed. Pending pre-fix checkout references may need support or replay review. [Paddle webhook delivery](https://developer.paddle.com/webhooks/about/how-webhooks-work/) |
+| CRM and OAuth | Manual sync records the HubSpot deal, Salesforce opportunity, or Teams task ID after the operation succeeds. It checks plan access, call visibility, and connected provider configuration. Updated provider request contracts, token refresh and dedicated Teams/Slack OAuth gates. Automatic CRM now respects the plan and stores the actual deal or opportunity ID. | Focused mock tests cover provider requests, failed syncs, and paid gates. Live writes remain unverified. HubSpot needs a usable contact email and working OAuth/pipeline configuration. Salesforce expects a public-client PKCE connected app and needs a test against the org's validation rules. Teams needs a work/school account, configured Planner plan, and consent to `Tasks.ReadWrite`. A retry after a partial provider write can still duplicate records. [Microsoft Planner task API](https://learn.microsoft.com/en-us/graph/api/planner-post-tasks?view=graph-rest-1.0) |
+| Recording and analysis | Validated the existing caption-to-Call and Recall direct-transcript paths with mocks. Analysis now degrades when a provider returns JSON without a usable summary. Recall replay recovers the existing call ID and actual analysis state, and can repair a legacy done state when a transcript is available. | Native Recall sends Svix-signed events with artifact IDs. The current direct-transcript webhook contract does not handle that delivery on its own. Current Recall imports can acknowledge transient failures with 200 and can race during concurrent redelivery. Caption retries can create duplicate calls. [Recall recording webhooks](https://docs.recall.ai/docs/recording-webhooks) · [Recall transcript retrieval](https://docs.recall.ai/docs/async-transcription) |
+
+## Verification at the pause
+
+- **Live production**. The health endpoint reported revision `3f95ee7` with a healthy database. Public smoke passed **22/22** against `www.havegauge.in`. Playwright passed **5** public or signed-out tests and skipped **5** authenticated tests because the dedicated login variables were absent. The existing upload, HubSpot, and team spec names describe more than these tests exercise.
+- **Focused checks**. Independent extension/navigation checks passed **121** tests on the prior package. Billing/team/auth passed **65**, CRM and related checks passed **150**, and pipeline checks passed **54**. These scopes overlap. Later, both pricing fixture files passed **12** tests and the redirect/analysis/vocabulary group passed **29**.
+- **Repository gates**. The first full Vitest run after the main changes reported **1,772 passed and 5 failed** across **201 files**. All five failures were addressed in focused reruns. Two vocabulary fixtures and an analysis fixture needed valid summaries. Two pricing tests still expected the old checkout flow. The final complete Vitest rerun did not finish. Scoped ESLint and extension syntax checks passed on the earlier snapshot. TypeScript passed in the billing sweep. Next.js production build completed with **110 static pages**, alongside nonfatal environment connection, Sentry, FFmpeg, and image warnings. Rerun the final gates on one settled snapshot.
+- **Independent review**. The judge passed the packaged signed-out Dashboard flow, accepted billing and CRM evidence as mocked checks, and withheld whole-product production signoff. The call-detail legacy route was added in response to review and passed the matcher. The judge also caught the audio result announcing “Analysis Ready” when only a call had been saved and identified the caption retry and retention gaps.
+- **Interrupted work**. The extension worker left edits in `offscreen.js`, `background.js`, and presentation surfaces to carry and respect `analysisAvailable`. Treat those edits as in progress. The archive does not contain them and the follow-up regression pass is outstanding. The caption retry worker was interrupted before a deduplication change landed. The independent verifier was also interrupted. The working tree remains the source of truth for the next session.
+
+## Continuation checkpoint — 2026-12-23 (Muse swarm session)
+
+Step 1 completed locally; judge verdict: criteria 1–5 PASS, criterion 6 PASS after settling protocol (below). Steps 2–3 remain BLOCKED-ON-OWNER (live credentials). Nothing committed or deployed.
+
+- **Extension audio-status finished (Worker E1):** interrupted `offscreen.js`/`background.js` edits completed via new pure `resolveCallPresentation` (`extension/shared.js:718-745`). Healthy analysis → "Analysis Ready" + real call link; degraded/direct-fallback saved → saved wording, link retained, never "Analysis Ready" (direct fallback forces `analysisAvailable:false`, `offscreen.js:451`); no real `callId` → no fabricated link/success. 131 scoped tests pass; `node --check` clean on all 7 extension scripts.
+- **Caption-retry dedupe landed (Worker E2):** `Call.captionSessionKey String? @unique` (`prisma/schema.prisma:103`) + migration `20261223120000_caption_session_dedupe` (separate from the video migration; not yet applied anywhere). Route pre-checks by `userId:sessionId` key before analysis, heals legacy `tags`-only rows (user-scoped), and converges on P2002 for concurrent retries; sessionless behavior unchanged. 8 new tests + pipeline suites green (fallback fixed the stale prisma mock in `rocksolid-pipeline.test.ts`).
+- **Packages rebuilt from settled sources:** `node scripts/package-extension.mjs` all PASS. Public `public/gauge-extension-1.0.0.zip` ≡ `public/gauge-extension.zip`, 602117 bytes, sha256 `3d4661d7357f06c7ec35221e24416e1a7d046d3d0a5b5743e444bdd78bca6509` (supersedes `3519a271…`); Store `dist/gauge-extension-store-1.0.0.zip` sha256 `bf9a1faa…`. Every archived file byte-matches `extension/` source; store manifest diff is only the intended transform (no cookies/notifications, no localhost, popup→sidepanel, bridge narrowed to `www.havegauge.in`).
+- **Independent gates:** full vitest **203 files / 1797 tests, 0 failed**; `tsc --noEmit` exit 0; `git diff --check` exit 0. Legacy redirects verified over local HTTP: `usegauge.vercel.app` `/app/calls/:id`, `/app/record?liveSessionId=…`, `/sign-in` → 307 to `www.havegauge.in` with path+query preserved; `/api/health` and OAuth callback unaffected; canonical host does not loop. Prod smoke 22/22 and Playwright 5 pass / 5 creds-skipped were against the OLD deployed revision.
+- **Build flakiness settled:** first build failed collecting `/api/admin/*` page data because two stale `next-server` processes from the prior session (ports 3000/3109) shared `.next`. Both were confirmed this repo's and stopped (ports now free — restart `npm run dev` if needed). Clean sequence (`rm -rf .next`, diff-check → tsc → vitest → build) passed **first try**, 110/110 static pages including both admin routes.
+- **Deploy bundle for Step 1 (atomic, keep separate from video arc):** code + legacy redirects, `prisma migrate deploy` (caption dedupe), rebuilt public ZIP (verify downloaded prod hash = `3d4661d7…`) + Store ZIP. Post-deploy: prod smoke/e2e on the NEW revision, live legacy-redirect check, clean-Chromium click-through of the downloaded ZIP (both Dashboard buttons + View Live Transcript).
+- **Still blocked on owner:** matched Clerk key pair + dedicated test account (local `.env` mixes test publishable with live secret), Paddle sandbox checkout lifecycle, HubSpot/Salesforce/Teams sandboxes, Recall workspace (Svix delivery), real Meet/Zoom/Teams recording test, free-plan quota/retention decision.
+
+## Resume plan
+
+### 1. Finish and verify the extension hotfix
+
+1. Inspect the working tree before editing. Confirm what the interrupted audio-status changes cover. Verify a healthy analysis, a saved call with degraded analysis, a saved call from the direct fallback, and a response without a real call ID. A saved-only result must retain its call link and never claim analysis is ready.
+2. Finish the caption retry fix in [the transcribe route](../../../../src/app/api/transcribe/route.ts). Scope retry identity to the authenticated user and the extension session. Use database uniqueness to make concurrent deliveries converge on the same call. Preserve existing sessionless callers and records tagged by earlier versions. Test sequential replay, concurrent replay, and two users with the same session identifier.
+3. Review the legacy call-detail rule in [the Next.js configuration](../../../../next.config.mjs). Check that an old bookmark keeps its ID and query, and that API and OAuth callback requests keep their existing routes.
+4. Rebuild both packages from the settled sources. Verify the public files are identical, compare the archived runtime files to source, and check Store permissions. Load the new public ZIP in a clean Chromium profile seeded with the legacy origin and a completed meeting. Click both Dashboard controls and the live transcript action, and check the actual destination and form.
+5. Run the gates below. Keep the extension/Clerk hotfix release separate from unrelated video changes. After an authorized release, repeat the public check against the downloaded production ZIP, confirm its hash matches the tested package, and verify the live legacy redirects.
+
+### 2. Prove authenticated journeys and paid access
+
+- Use a dedicated Clerk test account and a matched Clerk key pair on an isolated environment with a test database. The current local files combined a test publishable key with a live secret. Confirm first sign-in, already-signed-in Dashboard, sign-out, and the live recording return path.
+- Use Paddle sandbox checkout for a dedicated free account. Confirm the payment event reaches the endpoint, the plan is persisted, Pro/Business features unlock in the UI and API, and duplicate or out-of-order events leave the account correct. Repeat for cancellation, pause/resume, past due, and approved refund. Check seat limits under simultaneous invites and confirm that a revoked API key loses access. Include a check for old checkout intents and in-place plan changes.
+- Use sandbox or designated test connections for HubSpot, Salesforce and Teams. Verify OAuth consent, expiry and refresh, one successful manual sync, automatic sync, the returned record ID, and downstream persistence. Add per-provider retry protection before certifying recovery from interrupted writes. Check paid removal and access to another workspace's calls.
+
+### 3. Close recording, quota, and integration gaps
+
+- Record a small synthetic Meet/Zoom/Teams session and verify capture, missing captions, stop/send, transcript, speaker labels, analysis, and playback or download. Exercise denied permissions, interrupted upload, retry, and unavailable analysis. Validate re-use of the real Gauge Call from Dashboard and CRM.
+- Integrate the supported Recall provider delivery path with standard verification and artifact retrieval. Acknowledge durable jobs, handle transient failures, and make imports safe under simultaneous delivery, retries, and asynchronous status changes. Verify in an isolated Recall workspace.
+- Decide whether the free plan promises monthly upload limits, rolling visible retention, or both. Apply the decision consistently to the plan UI, billing usage, normal uploads, caption imports, and other call creation paths. Test the sixth call, a month boundary, and upgrade restoration. Also verify minute enforcement, file limits, and cleanup of partial uploads.
+- Continue with app navigation, team roles, sharing/export, Slack, and the remaining product surfaces from the earlier plan. Give each journey an owner, a test account or fixture, and an exact acceptance check. Distinguish mocked coverage from an external provider run.
+
+## Working structure
+
+| Role | Responsibility |
+| --- | --- |
+| Orchestrator | Set the first failing user journey and acceptance checks. Assign nonoverlapping files, preserve the dirty baseline, track integration points, and make release decisions from evidence. |
+| Memory and handoff | Maintain this file at each milestone. Keep a short checkpoint with changed paths, commands and results, current blockers, and the very next action. Review the current diff before resuming. Store credentials and customer data outside this file. |
+| Engineering workers | Run two independent work areas in parallel where possible. Investigate, fix and run scoped regressions. Report files, observations, result, and unresolved items in a short handoff. |
+| Independent monitor and verifier | Review the combined changes, build the actual archive, rerun the gate commands, and test the normal user entry points. Label evidence as local, mocked, sandbox, or production. |
+| Independent judge | Review the verifier's evidence against explicit acceptance checks. Give each journey a pass, fail, or blocked verdict. Assign each failed check to a repair worker and ask the verifier to rerun the affected check before accepting a fix. |
+
+Four concurrent slots were available, including the orchestrator. The first wave used extension and identity engineers plus the memory role. Billing and CRM followed, then the verifier and judge used freed slots. The judge's findings went back to extension and caption repair workers. Reuse agents for follow-up work and give them only the context they need. Send concise reports and keep long tool logs outside the handoff. Update the checkpoint before pausing or compaction so the next session can begin with the first unresolved check.
+
+## Final gate commands
+
+Run this sequence once implementation has settled. Use the affected TS, TSX, MJS and JS files for scoped lint. The repo's lint configuration ignores extension scripts, so check those individually with `node --check`.
+
+```bash
+git status --short --branch
+git diff --check
+node scripts/package-extension.mjs
+unzip -tq public/gauge-extension-1.0.0.zip
+unzip -tq dist/gauge-extension-store-1.0.0.zip
+cmp public/gauge-extension-1.0.0.zip public/gauge-extension.zip
+npm test -- --reporter=dot
+npm run build
+npx tsc --noEmit --incremental false
+BASE_URL=https://www.havegauge.in bash scripts/smoke-test.sh
+CI=1 E2E_BASE_URL=https://www.havegauge.in npm run e2e -- --reporter=line
+```
+
+The last two commands check the deployed site. Use the intended sandbox URL and a dedicated session for authenticated journeys. Record authenticated, checkout, CRM and recording outcomes separately before declaring the whole product verified. Local gate logs from this run were saved in `/tmp/gauge-final-verifier.56G0HY/` and may be temporary.

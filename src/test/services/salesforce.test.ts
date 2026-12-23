@@ -207,10 +207,10 @@ describe("SalesforceService", () => {
     });
 
     const service = new SalesforceService("team-1", "https://example.my.salesforce.com");
-    await expect(service.syncCall(mockCall)).rejects.toThrow("Failed to create Salesforce opportunity");
+    await expect(service.syncCall(mockCall)).rejects.toThrow("Salesforce: createOpportunity failed (400)");
   });
 
-  it("should use existing token when expiresAt is missing", async () => {
+  it("should refresh token when expiresAt is missing (salesforce unknown expiry)", async () => {
     mockFindFirst.mockResolvedValue({
       id: "int-1",
       teamId: "team-1",
@@ -229,7 +229,9 @@ describe("SalesforceService", () => {
     const result = await service.syncCall(mockCall);
 
     expect(result).toEqual({ contactId: "sf-contact-1", opportunityId: "sf-opp-1" });
-    expect(mockFetch).not.toHaveBeenCalledWith(
+    // Unknown expiry + refresh token → Salesforce refresh is attempted
+    // instead of trusting the stored access token forever.
+    expect(mockFetch).toHaveBeenCalledWith(
       expect.stringContaining("/services/oauth2/token"),
       expect.anything(),
     );

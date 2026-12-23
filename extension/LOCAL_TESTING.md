@@ -13,7 +13,7 @@ The Gauge Chrome Extension (Manifest V3) consists of five communicating layers:
 3. **Side Panel (`sidepanel.html` / `sidepanel.js`)**: Primary user interface for recording controls, meeting bookmarks, recent call history, and account status.
 4. **Popup (`popup.html` / `popup.js`)**: Quick status glance, record/stop toggle, and direct dashboard launch.
 5. **Content Scripts**:
-   - **`bridge.js`**: Injected into `http://localhost:*`, `http://127.0.0.1:*`, and `https://usegauge.vercel.app`. Automatically syncs active Clerk sessions and sets `appOrigin`.
+   - **`bridge.js`**: Injected into `http://localhost:*`, `http://127.0.0.1:*`, and `https://www.havegauge.in`. Automatically syncs active Clerk sessions and sets `appOrigin`.
    - **`content.js`**: Injected into Google Meet, Microsoft Teams, and Zoom. Scrapes live captions defensively via `[aria-live]` regions and renders the floating in-meeting recording HUD.
 
 ---

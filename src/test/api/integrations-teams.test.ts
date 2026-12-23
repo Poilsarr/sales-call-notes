@@ -36,6 +36,7 @@ const mockTeamUser = {
   email: "test@example.com",
   name: "Test User",
   teamId: "team-1",
+  plan: "PRO",
 };
 
 function mockAdminTeamUser() {
@@ -108,6 +109,17 @@ describe("Teams Connect", () => {
     await expect(response.json()).resolves.toEqual({ error: "Unauthorized" });
   });
 
+  it("redirects a Free user to pricing before starting OAuth", async () => {
+    mockAuth.mockResolvedValue({ userId: "test-user" });
+    mockGetUserByClerkId.mockResolvedValue({ id: "user-1", plan: "FREE" });
+    mockDevSandboxEnabled.mockReturnValue(false);
+
+    const response = await ConnectGET();
+
+    expect(response.headers.get("location")).toContain("/pricing?feature=crm_sync_teams");
+    expect(mockCookieStore.set).not.toHaveBeenCalled();
+  });
+
   it("returns 403 for a team member", async () => {
     mockAuth.mockResolvedValue({ userId: "test-user" });
     mockAdminTeamUser();
@@ -151,7 +163,7 @@ describe("Teams Connect", () => {
     expect(location).toContain("login.microsoftonline.com/common/oauth2/v2.0/authorize");
     expect(location).toContain("client_id=test-teams-client-id");
     expect(location).toContain("response_type=code");
-    expect(location).toContain("scope=" + encodeURIComponent("offline_access User.Read Calendars.ReadWrite OnlineMeetings.ReadWrite").replace(/%20/g, "+"));
+    expect(location).toContain("scope=" + encodeURIComponent("offline_access User.Read Calendars.ReadWrite OnlineMeetings.ReadWrite Tasks.ReadWrite").replace(/%20/g, "+"));
   });
 
   it("uses MICROSOFT_CLIENT_ID as fallback", async () => {
@@ -215,6 +227,21 @@ describe("Teams Callback", () => {
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toContain("error=teams_access_denied");
+  });
+
+  it("rejects a valid callback when access was downgraded during OAuth", async () => {
+    mockAuth.mockResolvedValue({ userId: "test-user" });
+    mockGetUserByClerkId.mockResolvedValue({ id: "user-1", plan: "FREE" });
+    mockDevSandboxEnabled.mockReturnValue(false);
+    mockCookieStore.get.mockReturnValue({ value: "valid-nonce" });
+
+    const response = await CallbackGET(mockNextRequest(
+      "http://localhost/api/integrations/teams/callback?code=test-code&state=teams:valid-nonce",
+    ));
+
+    expect(response.headers.get("location")).toContain("/pricing?feature=crm_sync_teams");
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   it("redirects with error when code or state missing", async () => {
@@ -373,6 +400,7 @@ describe("Teams Callback", () => {
       email: "test@example.com",
       name: "Test User",
       teamId: null,
+      plan: "PRO",
     });
     mockDevSandboxEnabled.mockReturnValue(true);
     mockDevSandboxCredentials.mockReturnValue({

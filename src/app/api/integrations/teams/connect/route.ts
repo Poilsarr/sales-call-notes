@@ -7,17 +7,12 @@ import { getSecret } from "@/lib/secrets";
 import { getAppUrl } from "@/lib/app-url";
 import { getUserByClerkId } from "@/lib/get-user";
 import { requireRole } from "@/lib/rbac";
+import { checkFeatureAccess } from "@/lib/entitlements";
 import {
   getDevSandboxCredentials,
   isDevSandboxEnabled,
 } from "@/lib/integrations/dev-sandbox";
-
-const TEAMS_SCOPES = [
-  "offline_access",
-  "User.Read",
-  "Calendars.ReadWrite",
-  "OnlineMeetings.ReadWrite",
-];
+import { TEAMS_SCOPES } from "@/lib/integrations/teams-scopes";
 
 function generateNonce(): string {
   return crypto.randomBytes(16).toString("hex");
@@ -49,6 +44,13 @@ export async function GET() {
     const { userId } = await auth();
     if (!userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    if (!isDevSandboxEnabled()) {
+      const gate = await checkFeatureAccess(userId, "crm_sync_teams");
+      if (!gate.allowed) {
+        return NextResponse.redirect(new URL(gate.upgradeUrl ?? "/pricing", getAppUrl()));
+      }
     }
 
     const user = await getUserByClerkId(userId);

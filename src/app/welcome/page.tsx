@@ -8,11 +8,9 @@ import { CheckCircle, ArrowRight, Loader2, AlertTriangle, RefreshCw } from "luci
 const MAX_RETRIES = 8;
 const BASE_DELAY_MS = 1500;
 
-async function syncSubscription(email?: string): Promise<{ synced: boolean; plan?: string; message?: string; error?: string }> {
+async function syncSubscription(): Promise<{ synced: boolean; plan?: string; message?: string; error?: string }> {
   const r = await fetch("/api/billing/sync", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email }),
   });
   const data = await r.json();
   return data;
@@ -27,18 +25,27 @@ export default function WelcomePage() {
   const cancelled = useRef(false);
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Signed-out visitors must not sit on the infinite "syncing" spinner:
+  // middleware redirects /welcome to sign-in, and this is the client-side
+  // backstop if the page somehow renders without a session.
+  useEffect(() => {
+    if (isLoaded && !user) {
+      window.location.href = `/sign-in?redirect_url=${encodeURIComponent("/welcome")}`;
+    }
+  }, [isLoaded, user]);
+
   useEffect(() => {
     if (!isLoaded || !user) return;
 
+    cancelled.current = false;
     let attempt = 0;
-    const email = user.primaryEmailAddress?.emailAddress;
 
     const trySync = async (): Promise<void> => {
       while (attempt < MAX_RETRIES && !cancelled.current) {
         attempt++;
 
         try {
-          const data = await syncSubscription(email);
+          const data = await syncSubscription();
           if (cancelled.current) return;
 
           if (data.synced) {
@@ -65,7 +72,7 @@ export default function WelcomePage() {
       if (!cancelled.current) {
         setStatus("error");
         setErrorMsg(
-          "Your subscription is still being created. Click the button below to retry."
+          "Your subscription has not been confirmed yet. Try checking again in a moment."
         );
       }
     };
@@ -84,7 +91,7 @@ export default function WelcomePage() {
   const handleManualSync = async () => {
     setManualSyncing(true);
     try {
-      const data = await syncSubscription(user?.primaryEmailAddress?.emailAddress);
+      const data = await syncSubscription();
       if (data.synced) {
         setPlan(data.plan!);
         setStatus("success");
@@ -164,17 +171,16 @@ export default function WelcomePage() {
                 <AlertTriangle size={32} className="text-red-500" />
               </div>
               <h1 className="text-[clamp(1.75rem,4vw,2.5rem)] font-medium leading-[1.1] tracking-[-0.02em] mb-3">
-                Payment received, but...
+                Subscription confirmation pending
               </h1>
               <p className="text-gray-500 text-[14px] mb-2">
-                Your payment went through — we got the invoice. We just couldn&apos;t
-                automatically activate your plan.
+                Gauge is waiting for Paddle to confirm your subscription.
               </p>
               <p className="text-gray-400 text-[13px] mb-1 font-mono text-xs">
                 {errorMsg}
               </p>
               <p className="text-gray-400 text-[13px] mb-8">
-                Click <strong>Retry sync</strong> to check again, or go to billing to manually refresh.
+                Click <strong>Retry sync</strong> to check again, or view your current plan in Billing.
               </p>
               <div className="flex items-center justify-center gap-3 flex-wrap">
                 <button

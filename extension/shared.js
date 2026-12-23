@@ -1,4 +1,5 @@
-export const DEFAULT_APP_ORIGIN = "https://usegauge.vercel.app";
+export const DEFAULT_APP_ORIGIN = "https://www.havegauge.in";
+const LEGACY_APP_ORIGIN = "https://usegauge.vercel.app";
 export const APP_BASE_URL = DEFAULT_APP_ORIGIN;
 // Part 3B: canonical app origin. APP_BASE_URL is kept as an alias so the
 // pre-3B caption pipeline keeps working; new code should use APP_ORIGIN.
@@ -17,7 +18,8 @@ let activeAppOrigin = DEFAULT_APP_ORIGIN;
 
 export function setCachedAppOrigin(origin) {
   if (typeof origin === "string" && origin.trim()) {
-    activeAppOrigin = origin.trim().replace(/\/+$/, "");
+    const cleanOrigin = origin.trim().replace(/\/+$/, "");
+    activeAppOrigin = cleanOrigin === LEGACY_APP_ORIGIN ? DEFAULT_APP_ORIGIN : cleanOrigin;
   }
 }
 
@@ -28,35 +30,30 @@ export function getCachedAppOrigin() {
 export async function getAppOrigin() {
   const c = getChrome();
   if (!c?.storage) return getCachedAppOrigin();
-  try {
-    if (c.storage.session?.get) {
+  for (const area of [c.storage.session, c.storage.local]) {
+    if (!area?.get) continue;
+    try {
       const data = await new Promise((res) =>
-        c.storage.session.get({ [APP_ORIGIN_KEY]: null }, res)
+        area.get({ [APP_ORIGIN_KEY]: null }, res)
       );
-      if (data?.[APP_ORIGIN_KEY]) {
-        setCachedAppOrigin(data[APP_ORIGIN_KEY]);
-        return data[APP_ORIGIN_KEY];
+      const storedOrigin = data?.[APP_ORIGIN_KEY];
+      if (storedOrigin) {
+        setCachedAppOrigin(storedOrigin);
+        const origin = getCachedAppOrigin();
+        if (storedOrigin !== origin && area.set) {
+          await new Promise((res) => area.set({ [APP_ORIGIN_KEY]: origin }, res));
+        }
+        return origin;
       }
-    }
-  } catch {}
-  try {
-    if (c.storage.local?.get) {
-      const data = await new Promise((res) =>
-        c.storage.local.get({ [APP_ORIGIN_KEY]: null }, res)
-      );
-      if (data?.[APP_ORIGIN_KEY]) {
-        setCachedAppOrigin(data[APP_ORIGIN_KEY]);
-        return data[APP_ORIGIN_KEY];
-      }
-    }
-  } catch {}
+    } catch {}
+  }
   return getCachedAppOrigin();
 }
 
 export async function setAppOrigin(origin) {
   if (!origin) return;
-  const cleanOrigin = String(origin).trim().replace(/\/+$/, "");
-  setCachedAppOrigin(cleanOrigin);
+  setCachedAppOrigin(origin);
+  const cleanOrigin = getCachedAppOrigin();
   const c = getChrome();
   if (!c?.storage) return;
   try {
@@ -74,12 +71,7 @@ export async function setAppOrigin(origin) {
 // Opportunistic cache warmup
 if (typeof chrome !== "undefined" && chrome?.storage) {
   try {
-    chrome.storage.session?.get?.({ [APP_ORIGIN_KEY]: null }, (data) => {
-      if (data?.[APP_ORIGIN_KEY]) setCachedAppOrigin(data[APP_ORIGIN_KEY]);
-    });
-    chrome.storage.local?.get?.({ [APP_ORIGIN_KEY]: null }, (data) => {
-      if (data?.[APP_ORIGIN_KEY]) setCachedAppOrigin(data[APP_ORIGIN_KEY]);
-    });
+    void getAppOrigin();
     chrome.storage.onChanged?.addListener?.((changes) => {
       if (changes[APP_ORIGIN_KEY]?.newValue) {
         setCachedAppOrigin(changes[APP_ORIGIN_KEY].newValue);
@@ -386,6 +378,11 @@ export function buildCallDetailUrl(callId, origin = getCachedAppOrigin()) {
   return `${origin}/app/calls/${encodeURIComponent(String(callId))}`;
 }
 
+export function migrateCallUrl(url) {
+  if (typeof url !== "string" || !url.startsWith(`${LEGACY_APP_ORIGIN}/`)) return url;
+  return DEFAULT_APP_ORIGIN + url.slice(LEGACY_APP_ORIGIN.length);
+}
+
 export function buildKeysExchangeEndpoint(origin = getCachedAppOrigin()) {
   return `${origin}/api/v1/keys/exchange`;
 }
@@ -439,7 +436,11 @@ export function getPlanLimits(tier = "free") {
   };
 }
 
-export async function exchangeSessionTokenForKey(token) {
+// Detailed variants distinguish a definitive rejection (!res.ok) from a
+// transient network failure (fetch threw). Background auth-split logic
+// needs that distinction: a rejected key must not preserve signed_in,
+// while a network blip must not destroy a previously proven session.
+export async function exchangeSessionTokenForKeyDetailed(token) {
   try {
     const origin = await getAppOrigin();
     const headers = {
@@ -451,15 +452,20 @@ export async function exchangeSessionTokenForKey(token) {
       headers,
       credentials: "include",
     });
-    if (!res.ok) return null;
-    return await res.json();
+    if (!res.ok) return { data: null, networkError: false };
+    return { data: await res.json(), networkError: false };
   } catch (err) {
     console.warn("[Gauge] Key exchange network error", err);
-    return null;
+    return { data: null, networkError: true };
   }
 }
 
-export async function fetchSessionStatus(tokenOrKey) {
+export async function exchangeSessionTokenForKey(token) {
+  const { data } = await exchangeSessionTokenForKeyDetailed(token);
+  return data;
+}
+
+export async function fetchSessionStatusDetailed(tokenOrKey) {
   try {
     const origin = await getAppOrigin();
     const headers = {
@@ -471,12 +477,17 @@ export async function fetchSessionStatus(tokenOrKey) {
       headers,
       credentials: "include",
     });
-    if (!res.ok) return null;
-    return await res.json();
+    if (!res.ok) return { session: null, networkError: false };
+    return { session: await res.json(), networkError: false };
   } catch (err) {
     console.warn("[Gauge] Session status fetch error", err);
-    return null;
+    return { session: null, networkError: true };
   }
+}
+
+export async function fetchSessionStatus(tokenOrKey) {
+  const { session } = await fetchSessionStatusDetailed(tokenOrKey);
+  return session;
 }
 
 export function buildKeysExchangeDocsUrl(origin = getCachedAppOrigin()) {
@@ -698,6 +709,39 @@ export async function fetchWithBackoff(url, options = {}, config = {}) {
 }
 
 // --- Degradation path: backend not yet merged -> manual upload steps ---
+// Finalize-response contract (Worker B): /api/transcribe returns
+// { transcript, source, sessionId, callId, analysisAvailable }. Only a
+// real server callId may produce an "Analysis Ready" state/link — the
+// extension sessionId must NEVER be fabricated into a call id. Legacy
+// responses may carry `id` instead of `callId`; accept either, but only
+// when it is a non-empty string.
+export function resolveFinalizeCall(result, origin = getCachedAppOrigin()) {
+  const rawId = [result?.callId, result?.id].find((v) => typeof v === "string" && v.trim());
+  const callId = rawId ? rawId.trim() : null;
+  const analysisAvailable = Boolean(callId && result?.analysisAvailable === true);
+  return {
+    callId,
+    callUrl: callId ? `${origin}/app/calls/${encodeURIComponent(callId)}` : "",
+    analysisAvailable,
+  };
+}
+
+// Presentation contract for an already-stored/completed call (popup recap,
+// sidepanel post-call card, notification click-through). The stored
+// `callUrl` is deliberately ignored — it may be legacy or fabricated —
+// and rebuilt from the real call id only, so a saved-only call keeps its
+// link while an unconfirmed result links nowhere but the calls list.
+//   state: "analysis-ready" | "saved" | "unconfirmed"
+export function resolveCallPresentation(call, origin = getCachedAppOrigin()) {
+  const { callId, callUrl, analysisAvailable } = resolveFinalizeCall(call, origin);
+  return {
+    callId,
+    callUrl,
+    analysisAvailable,
+    state: !callId ? "unconfirmed" : analysisAvailable ? "analysis-ready" : "saved",
+  };
+}
+
 export function buildManualUploadInstructions(callUrl = "") {
   const where = callUrl ? ` at ${callUrl}` : " in the Gauge dashboard";
   return (

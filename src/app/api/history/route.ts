@@ -46,17 +46,37 @@ export async function GET(req: Request) {
       ? { AND: [whereBase, textFilter] }
       : whereBase;
 
-    const calls = await prisma.call.findMany({
-      where,
-      include: {
-        actionItems: true,
-        decisions: true,
-        nextSteps: true,
-        assignee: { select: { name: true } },
-        user: { select: { name: true } },
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+    // Bounded pagination (default first page of 25) + field selection:
+    // the list view never needs full transcripts or relation payloads.
+    const take = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get('take') || '25', 10) || 25));
+    const skip = Math.min(10000, Math.max(0, Number.parseInt(url.searchParams.get('skip') || '0', 10) || 0));
+
+    const [calls, total] = await Promise.all([
+      prisma.call.findMany({
+        where,
+        select: {
+          id: true,
+          userId: true,
+          filename: true,
+          title: true,
+          language: true,
+          summary: true,
+          healthScore: true,
+          sentiment: true,
+          createdAt: true,
+          sharedWithTeam: true,
+          actionItems: { select: { task: true, owner: true, due: true, timestamp: true } },
+          decisions: { select: { content: true } },
+          nextSteps: { select: { step: true, date: true } },
+          assignee: { select: { name: true } },
+          user: { select: { name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take,
+        skip,
+      }),
+      prisma.call.count({ where }),
+    ]);
 
     const normalized = calls.map(c => ({
       id: c.id,
@@ -64,7 +84,6 @@ export async function GET(req: Request) {
       filename: c.filename,
       title: c.title,
       displayName: c.title || c.filename,
-      transcript: c.transcript,
       language: c.language,
       summary: c.summary,
       healthScore: c.healthScore,
@@ -91,6 +110,10 @@ export async function GET(req: Request) {
       plan,
       callLimit: limit,
       visibleCount,
+      total,
+      hasMore: skip + normalized.length < total,
+      take,
+      skip,
     });
   } catch (error) {
     return NextResponse.json({ error: "Failed to fetch history" }, { status: 500 });

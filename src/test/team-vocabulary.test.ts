@@ -94,7 +94,7 @@ describe("AnalysisService vocabulary injection", () => {
   beforeEach(() => {
     mockCreate.mockReset();
     mockCreate.mockResolvedValue({
-      choices: [{ message: { content: JSON.stringify({}) } }],
+      choices: [{ message: { content: JSON.stringify({ executiveSummary: "Discussion captured." }) } }],
     });
   });
 

@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import prisma from "@/lib/prisma";
 import { getUserByClerkId } from "@/lib/get-user";
 import { requireRole } from "@/lib/rbac";
+import { checkFeatureAccess } from "@/lib/entitlements";
 import { getSecret } from "@/lib/secrets";
 import { getAppUrl } from "@/lib/app-url";
 import {
@@ -13,13 +14,7 @@ import {
 } from "@/lib/integrations/dev-sandbox";
 import { logAuditAction } from "@/lib/audit-logger";
 import { encryptConfig } from "@/lib/integrations/config-crypto";
-
-const TEAMS_SCOPES = [
-  "offline_access",
-  "User.Read",
-  "Calendars.ReadWrite",
-  "OnlineMeetings.ReadWrite",
-];
+import { TEAMS_SCOPES } from "@/lib/integrations/teams-scopes";
 
 function getTeamsRedirectUri(reqOrigin?: string | null) {
   const override = getSecret("TEAMS_REDIRECT_URI");
@@ -129,6 +124,13 @@ export async function GET(req: NextRequest) {
       );
     }
     cookieStore.delete("oauth_teams");
+
+    if (!isDevSandboxEnabled()) {
+      const gate = await checkFeatureAccess(userId, "crm_sync_teams");
+      if (!gate.allowed) {
+        return NextResponse.redirect(new URL(gate.upgradeUrl ?? "/pricing", appUrl));
+      }
+    }
 
     const user = await getUserByClerkId(userId);
 

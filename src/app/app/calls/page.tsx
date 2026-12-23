@@ -43,6 +43,9 @@ export default function CallsPage() {
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [retention, setRetention] = useState<{ plan: string; callLimit: number | string; visibleCount: number }>({
     plan: "free",
     callLimit: 5,
@@ -76,12 +79,13 @@ export default function CallsPage() {
       // refresh active list so the restored call reappears
       const currentUserId = user?.id;
       if (!currentUserId) return;
-      const url = `/api/history?userId=${currentUserId}`;
+      const url = `/api/history?userId=${currentUserId}&take=25&skip=0`;
       fetch(url, { cache: "no-store" })
         .then(async (r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (!d) return;
           setCalls(Array.isArray(d) ? d : (d.calls ?? []));
+          setHasMore(!Array.isArray(d) && Boolean(d.hasMore));
           if (d.plan) setRetention({ plan: d.plan, callLimit: d.callLimit, visibleCount: d.visibleCount ?? 0 });
         })
         .catch(() => {});
@@ -114,12 +118,20 @@ export default function CallsPage() {
     }
   };
 
+  // Debounce the search box (300ms) so typing doesn't fire a request per
+  // keystroke; the server does the transcript/title/filename filtering.
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(searchQuery), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
   useEffect(() => {
     if (!user?.id) return;
     setLoading(true);
-    const url = searchQuery.trim()
-      ? `/api/history?userId=${user.id}&q=${encodeURIComponent(searchQuery.trim())}`
-      : `/api/history?userId=${user.id}`;
+    const q = debouncedQuery.trim();
+    const url = q
+      ? `/api/history?userId=${user.id}&q=${encodeURIComponent(q)}&take=25&skip=0`
+      : `/api/history?userId=${user.id}&take=25&skip=0`;
     const controller = new AbortController();
     fetch(url, { signal: controller.signal })
       .then(async (r) => {
@@ -134,6 +146,7 @@ export default function CallsPage() {
       })
       .then((data) => {
         setCalls(Array.isArray(data) ? data : (data.calls ?? []));
+        setHasMore(!Array.isArray(data) && Boolean(data.hasMore));
         if (data.plan) {
           setRetention({
             plan: data.plan,
@@ -146,10 +159,35 @@ export default function CallsPage() {
         if (err?.name === "AbortError") return;
         toast.error(err instanceof Error ? err.message : "Failed to load calls");
         setCalls([]);
+        setHasMore(false);
       })
       .finally(() => setLoading(false));
     return () => controller.abort();
-  }, [user?.id, searchQuery]);
+  }, [user?.id, debouncedQuery]);
+
+  const loadMore = async () => {
+    if (!user?.id || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const q = debouncedQuery.trim();
+      const url = q
+        ? `/api/history?userId=${user.id}&q=${encodeURIComponent(q)}&take=25&skip=${calls.length}`
+        : `/api/history?userId=${user.id}&take=25&skip=${calls.length}`;
+      const res = await fetch(url, { cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) throw new Error(data?.error || `Failed to load more calls (${res.status})`);
+      const next: CallEntry[] = Array.isArray(data) ? data : (data.calls ?? []);
+      setCalls((prev) => {
+        const seen = new Set(prev.map((c) => c.id));
+        return [...prev, ...next.filter((c) => !seen.has(c.id))];
+      });
+      setHasMore(!Array.isArray(data) && Boolean(data.hasMore));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load more calls");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     if (tab === "archived") loadArchived();
@@ -158,16 +196,9 @@ export default function CallsPage() {
   const isLimited = retention.callLimit !== "unlimited";
   const atLimit = isLimited && retention.visibleCount >= (retention.callLimit as number);
 
-  // Server-side search already filtered; the client-side filter below
-  // remains as a defensive narrowing on filename/summary (matches what
-  // users would expect from the visible placeholder).
-  const query = searchQuery.toLowerCase();
-  const matches = (c: CallEntry) =>
-    (c.filename || '').toLowerCase().includes(query) ||
-    (c.title || '').toLowerCase().includes(query) ||
-    (c.summary || '').toLowerCase().includes(query);
-
-  const filteredCalls = calls.filter(call => !searchQuery.trim() || matches(call));
+  // Server-side search (filename/title/transcript/summary) is authoritative
+  // — no client-side re-filter, which previously hid transcript matches.
+  const filteredCalls = calls;
 
   const exportCSV = () => {
     const blob = new Blob([buildCallsCsv(calls)], { type: 'text/csv' });
@@ -383,8 +414,7 @@ export default function CallsPage() {
                 </ol>
               </>
             ) : (
-              // Defensive: the server returned calls but the client-side
-              // filter excluded all of them. Plain "no results" state.
+              // Server search returned no matches. Plain "no results" state.
               <p className="text-zinc-500 text-center py-6">
                 No calls match &ldquo;{searchQuery}&rdquo;. Try a shorter search.
               </p>
@@ -466,6 +496,17 @@ export default function CallsPage() {
             </div>
             );
           })
+        )}
+        {hasMore && filteredCalls.length > 0 && (
+          <div className="flex justify-center pt-2">
+            <button
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white px-5 py-2 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {loadingMore ? "Loading…" : "Load more"}
+            </button>
+          </div>
         )}
         </div>
       </>

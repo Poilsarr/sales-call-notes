@@ -7,6 +7,7 @@ import { getSecret } from "@/lib/secrets";
 import { getAppUrl } from "@/lib/app-url";
 import { getUserByClerkId } from "@/lib/get-user";
 import { requireRole } from "@/lib/rbac";
+import { checkFeatureAccess } from "@/lib/entitlements";
 import {
   getDevSandboxCredentials,
   isDevSandboxEnabled,
@@ -46,6 +47,13 @@ export async function GET() {
     const { userId } = await auth();
     if (!userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    if (!isDevSandboxEnabled()) {
+      const gate = await checkFeatureAccess(userId, "slack_integration");
+      if (!gate.allowed) {
+        return NextResponse.redirect(new URL(gate.upgradeUrl ?? "/pricing", getAppUrl()));
+      }
     }
 
     const user = await getUserByClerkId(userId);

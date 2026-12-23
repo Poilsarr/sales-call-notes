@@ -213,6 +213,8 @@ describe("extension bridge: wire contract", () => {
         cs.js.includes("bridge.js")
       );
       expect(bridgeScript).toBeDefined();
+      expect(manifest.host_permissions).toContain(`${DEFAULT_APP_ORIGIN}/*`);
+      expect(bridgeScript.matches).toContain(`${DEFAULT_APP_ORIGIN}/*`);
       expect(bridgeScript.matches).toContain("http://localhost/*");
       expect(bridgeScript.matches).toContain("http://127.0.0.1/*");
       expect(bridgeScript.matches).toContain("http://localhost:*/*");

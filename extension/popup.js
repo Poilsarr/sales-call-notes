@@ -1,13 +1,12 @@
 import {
-  APP_BASE_URL,
   MESSAGE_TYPES,
-  buildCallDetailUrl,
   buildConnectUrl,
   buildLiveRecordUrl,
   buildPricingUrl,
-  buildSignInUrl,
+  getAppOrigin,
   getCachedAppOrigin,
   getPlanLimits,
+  resolveCallPresentation,
 } from "./shared.js";
 
 const el = (id) => document.getElementById(id);
@@ -164,74 +163,95 @@ function renderRecap(lastCall) {
     return;
   }
   setHidden("popupRecapCard", false);
+  const { callId, callUrl, analysisAvailable } = resolveCallPresentation(lastCall);
+  const hasCall = Boolean(callId);
   setText("popupRecapTitle", `⚡ ${lastCall.meetingTitle || "Recent Meeting"}`);
   setText(
     "popupRecapDesc",
-    lastCall.summary
+    analysisAvailable && lastCall.summary
       ? lastCall.summary.slice(0, 95) + (lastCall.summary.length > 95 ? "..." : "")
-      : "Summary and action items ready to review.",
+      : analysisAvailable
+        ? "Summary and action items ready to review."
+        : hasCall
+          ? "Call saved. Analysis is unavailable."
+          : "Transcript saved. Open Gauge to view your calls.",
   );
   const recapBtn = el("popupRecapBtn");
   if (recapBtn) {
+    recapBtn.textContent = analysisAvailable ? "Open Call Summary ↗" : hasCall ? "Open Call ↗" : "View Calls ↗";
     recapBtn.onclick = () => {
-      const url = lastCall.callUrl || (lastCall.id ? buildCallDetailUrl(lastCall.id) : `${getCachedAppOrigin()}/app/calls`);
-      chrome.tabs.create({ url });
+      chrome.tabs.create({ url: callUrl || `${getCachedAppOrigin()}/app/calls` });
     };
   }
 }
 
-async function refresh() {
-  const tabs = await new Promise((resolve) => {
-    chrome.tabs.query({ active: true, currentWindow: true }, resolve);
-  });
-  const tab = tabs?.[0];
-  const data = await new Promise((resolve) => {
-    chrome.storage.local.get(
-      {
-        liveSessionId: null,
-        liveMeetingTitle: "",
-        lastMeetingSessionId: null,
-        uploadStatus: { state: "idle", at: 0 },
-        authStatus: { state: "unknown", at: 0 },
-        lastUploadAt: null,
-        lastUploadError: null,
-        lastAnalyzedCall: null,
-      },
-      resolve,
-    );
-  });
+let refreshInFlight = false;
 
-  renderAuth(data.authStatus);
-  renderMeetingContext(tab, data);
-  renderUploadStatus(data.uploadStatus, data.lastUploadAt, data.lastUploadError);
-  renderRecap(data.lastAnalyzedCall);
-
-  // Ping background to validate auth only if not already actively signed in
-  if (data.authStatus?.state !== "signed_in" || !data.authStatus?.email) {
+function checkAuthFresh() {
+  return new Promise((resolve) => {
     try {
       chrome.runtime.sendMessage({ type: MESSAGE_TYPES.CHECK_AUTH }, (response) => {
-        if (response?.status) {
-          renderAuth(response.status);
-        }
+        void chrome.runtime?.lastError;
+        resolve(response?.status || null);
       });
-    } catch {}
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function refresh() {
+  if (refreshInFlight) return;
+  refreshInFlight = true;
+  try {
+    const tabs = await new Promise((resolve) => {
+      chrome.tabs.query({ active: true, currentWindow: true }, resolve);
+    });
+    const tab = tabs?.[0];
+    const data = await new Promise((resolve) => {
+      chrome.storage.local.get(
+        {
+          liveSessionId: null,
+          liveMeetingTitle: "",
+          lastMeetingSessionId: null,
+          recording: false,
+          uploadStatus: { state: "idle", at: 0 },
+          authStatus: { state: "unknown", at: 0 },
+          lastUploadAt: null,
+          lastUploadError: null,
+          lastAnalyzedCall: null,
+        },
+        resolve,
+      );
+    });
+
+    renderAuth(data.authStatus);
+    renderMeetingContext(tab, data);
+    setHidden("viewLiveTranscript", !data.recording || !data.liveSessionId);
+    renderUploadStatus(data.uploadStatus, data.lastUploadAt, data.lastUploadError);
+    renderRecap(data.lastAnalyzedCall);
+    const freshAuth = await checkAuthFresh();
+    if (freshAuth) renderAuth(freshAuth);
+  } finally {
+    refreshInFlight = false;
   }
 }
 
-el("openApp").addEventListener("click", () => {
-  chrome.storage.local.get(
-    { liveSessionId: null, lastMeetingSessionId: null, authStatus: { state: "unknown" } },
-    (data) => {
-      const sessionId = data.liveSessionId || data.lastMeetingSessionId;
-      if (data.authStatus?.state !== "signed_in") {
-        chrome.tabs.create({ url: buildConnectUrl() });
-        return;
-      }
-      chrome.tabs.create({
-        url: sessionId ? buildLiveRecordUrl(sessionId) : `${getCachedAppOrigin()}/app`,
-      });
-    },
-  );
+async function openDashboard() {
+  const origin = await getAppOrigin();
+  chrome.tabs.create({ url: `${origin}/app` });
+}
+
+el("openApp").addEventListener("click", openDashboard);
+el("headerSettings").addEventListener("click", openDashboard);
+
+el("viewLiveTranscript").addEventListener("click", async () => {
+  const { recording, liveSessionId } = await new Promise((resolve) => {
+    chrome.storage.local.get({ recording: false, liveSessionId: null }, resolve);
+  });
+  if (!recording || !liveSessionId) return;
+  const origin = await getAppOrigin();
+  chrome.tabs.create({ url: buildLiveRecordUrl(liveSessionId, origin) });
 });
 
 el("popupRecordBtn")?.addEventListener("click", async () => {
@@ -280,12 +300,13 @@ el("upgradeBtn")?.addEventListener("click", () => {
   chrome.tabs.create({ url: buildPricingUrl() });
 });
 
-el("headerSettings")?.addEventListener("click", () => {
-  chrome.tabs.create({ url: `${getCachedAppOrigin()}/app` });
-});
-
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
+  if (changes.recording || changes.liveSessionId) {
+    chrome.storage.local.get({ recording: false, liveSessionId: null }, (data) => {
+      setHidden("viewLiveTranscript", !data.recording || !data.liveSessionId);
+    });
+  }
   if (changes.uploadStatus || changes.authStatus || changes.liveMeetingTitle || changes.lastUploadError) {
     refresh();
   }

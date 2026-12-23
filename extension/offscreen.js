@@ -8,7 +8,7 @@
  * the tab stream (getDisplayMedia fallback) -> MediaRecorder timeslices
  * (CHUNK_TIMESLICE_MS) buffered in memory -> on stop: single Blob ->
  * POST /api/upload-url (Bearer) -> PUT presignedUrl with backoff ->
- * POST /api/analyze { blobUrl } (Bearer) -> OFFSCREEN_DONE { id, callUrl }.
+ * POST /api/analyze { blobUrl } (Bearer) -> OFFSCREEN_DONE { id, callUrl, analysisAvailable }.
  * Vercel Blob presigned PUTs are atomic, so "chunked" here means timesliced
  * capture + chunk-plan progress + per-attempt backoff (see shared.js).
  * If the Bearer backend is not reachable, emits OFFSCREEN_ERROR with
@@ -22,13 +22,14 @@ import {
   MESSAGE_TYPES,
   buildAnalyzeEndpoint,
   buildBearerHeaders,
-  buildCallDetailUrl,
   buildManualUploadInstructions,
   buildUploadUrlEndpoint,
   fetchWithBackoff,
   getApiKeyFromSession,
   getCachedAppOrigin,
   getChunkPlan,
+  resolveFinalizeCall,
+  setApiKeyInSession,
 } from "./shared.js";
 
 let recorder = null;
@@ -447,16 +448,7 @@ async function finalizeUpload() {
         });
         if (fallbackRes.ok) {
           const fallbackData = await fallbackRes.json();
-          slices = [];
-          send({
-            type: MESSAGE_TYPES.OFFSCREEN_DONE,
-            id: fallbackData?.id || null,
-            callUrl: fallbackData?.id ? buildCallDetailUrl(fallbackData.id) : "",
-            meetingTitle,
-            summary: transcript ? transcript.slice(0, 300) : "Meeting audio and transcript recorded.",
-            actionItems: [],
-            healthScore: null,
-          });
+          reportSavedCall({ ...fallbackData, analysisAvailable: false });
           return;
         }
       } catch (fallbackErr) {
@@ -468,18 +460,7 @@ async function finalizeUpload() {
           : `analyze failed (${analyzeRes.status}). Audio is stored; retry Send from the side panel.`,
       );
     }
-    const result = await analyzeRes.json();
-    // On success: clear slices
-    slices = [];
-    send({
-      type: MESSAGE_TYPES.OFFSCREEN_DONE,
-      id: result?.id || null,
-      callUrl: result?.id ? buildCallDetailUrl(result.id) : "",
-      meetingTitle,
-      summary: result?.summary || "",
-      actionItems: result?.actionItems || [],
-      healthScore: result?.healthScore ?? null,
-    });
+    reportSavedCall(await analyzeRes.json());
   } catch (error) {
     console.warn("[Gauge:offscreen] Upload error; retaining audio for download fallback", error);
     send({
@@ -490,6 +471,23 @@ async function finalizeUpload() {
       filename,
     });
   }
+}
+
+function reportSavedCall(result) {
+  const { callId, callUrl, analysisAvailable } = resolveFinalizeCall(result);
+  if (!callId) throw new Error("The server did not confirm a saved call.");
+
+  slices = [];
+  send({
+    type: MESSAGE_TYPES.OFFSCREEN_DONE,
+    id: callId,
+    callUrl,
+    meetingTitle,
+    analysisAvailable,
+    summary: analysisAvailable ? result.summary || "" : "",
+    actionItems: analysisAvailable ? result.actionItems || [] : [],
+    healthScore: analysisAvailable ? result.healthScore ?? null : null,
+  });
 }
 
 if (hasChrome() && chrome.runtime?.onMessage) {

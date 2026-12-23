@@ -32,7 +32,7 @@ const ALLOWED_HOST_PERMISSIONS = new Set([
   "https://teams.cloud.microsoft/*",
   "https://teams.live.com/*",
   "https://*.zoom.us/*",
-  "https://usegauge.vercel.app/*",
+  "https://www.havegauge.in/*",
   "http://localhost/*",
   "http://127.0.0.1/*",
   "http://localhost:*/*",
@@ -174,6 +174,11 @@ describe("extension package manifest", () => {
     expect((store.action as Record<string, unknown> | undefined)?.default_popup).toBeUndefined();
     // Sanity: meeting providers + side panel survive the transform.
     expect(store.host_permissions).toContain("https://meet.google.com/*");
+    expect(store.host_permissions).toContain("https://www.havegauge.in/*");
+    expect(store.content_scripts).toContainEqual(expect.objectContaining({
+      js: ["bridge.js"],
+      matches: ["https://www.havegauge.in/*"],
+    }));
     expect(store.side_panel?.default_path).toBe(dev.side_panel?.default_path);
   });
 });

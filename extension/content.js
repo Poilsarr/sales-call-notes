@@ -441,6 +441,11 @@
 
     if (mode === "completed" && meta) {
       lastCompletedCall = meta;
+      var analysisAvailable = meta.analysisAvailable === true;
+      var doneLabel = hudShadow.querySelector('[data-id="hudDoneLabel"]');
+      var viewNotes = hudShadow.querySelector('[data-id="hudViewNotesBtn"]');
+      if (doneLabel) doneLabel.textContent = analysisAvailable ? "AI Notes Ready" : "Call Saved";
+      if (viewNotes) viewNotes.textContent = analysisAvailable ? "View Summary →" : "Open Call →";
     }
 
     if (mode !== "recording" && subPill) {
@@ -573,7 +578,7 @@
           '</div>' +
           // 4. Completed state
           '<div data-id="hudDoneGroup" style="display:none;align-items:center;gap:10px;">' +
-            '<span style="font-size:12px;font-weight:700;color:#34d399;">✨ AI Notes Ready!</span>' +
+            '<span data-id="hudDoneLabel" style="font-size:12px;font-weight:700;color:#34d399;">Call Saved</span>' +
             '<button type="button" data-id="hudViewNotesBtn" style="background:linear-gradient(135deg,#6366f1,#4f46e5);border:none;color:#ffffff;border-radius:9999px;padding:3px 12px;font-size:11px;font-weight:600;cursor:pointer;">View Summary →</button>' +
             '<button type="button" data-id="hudCloseDoneBtn" style="background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:12px;padding:2px 6px;">✕</button>' +
           '</div>' +
@@ -654,12 +659,13 @@
           if (lastCompletedCall && lastCompletedCall.callUrl) {
             window.open(lastCompletedCall.callUrl, "_blank");
           } else if (typeof chrome !== "undefined" && chrome.storage?.local?.get) {
-            chrome.storage.local.get({ appOrigin: "https://usegauge.vercel.app" }, function (data) {
-              var origin = data && data.appOrigin ? data.appOrigin : "https://usegauge.vercel.app";
+            chrome.storage.local.get({ appOrigin: "https://www.havegauge.in" }, function (data) {
+              var origin = data && data.appOrigin;
+              if (!origin || origin === "https://usegauge.vercel.app") origin = "https://www.havegauge.in";
               window.open(origin + "/app/calls", "_blank");
             });
           } else {
-            window.open("https://usegauge.vercel.app/app/calls", "_blank");
+            window.open("https://www.havegauge.in/app/calls", "_blank");
           }
           currentHudMode = "idle";
           removeBanner();

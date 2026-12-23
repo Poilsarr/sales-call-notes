@@ -24,29 +24,27 @@ export async function getUserByClerkId(clerkId: string) {
     console.warn(`[getUserByClerkId] Clerk API unavailable for ${clerkId}`);
   }
 
-  const emailNorm = email || `${clerkId}@placeholder.dev`;
-  const displayName = `User ${clerkId.slice(0, 8)}`;
   try {
     return await prisma.user.upsert({
       where: { clerkId },
-      update: { email: emailNorm, name: displayName },
+      update: email ? { email } : {},
       create: {
         clerkId,
-        email: emailNorm,
-        name: displayName,
+        email: email || `${clerkId}@placeholder.dev`,
+        name: `User ${clerkId.slice(0, 8)}`,
       },
     });
-  } catch (e: any) {
-    if (e?.code === 'P2002' && e?.meta?.target?.includes('email')) {
-      const existing = await prisma.user.findUnique({ where: { email: emailNorm } });
-      if (existing) {
-        Sentry.captureException(e, {
-          tags: { source: 'get-user', reason: 'P2002-email' },
-          extra: { clerkId, email: emailNorm },
-        });
-        return existing;
-      }
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002') {
+      // A concurrent request may have created the user. Ownership follows the Clerk ID.
+      const existing = await prisma.user.findUnique({ where: { clerkId } });
+      if (existing) return existing;
+
+      Sentry.captureException(error, {
+        tags: { source: 'get-user', reason: 'P2002' },
+        extra: { clerkId },
+      });
     }
-    throw e;
+    throw error;
   }
 }

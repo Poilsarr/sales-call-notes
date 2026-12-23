@@ -21,7 +21,8 @@ import {
   classifyUploadStatus,
   createLiveSessionId,
   exchangeSessionTokenForKey,
-  fetchSessionStatus,
+  exchangeSessionTokenForKeyDetailed,
+  fetchSessionStatusDetailed,
   formatMomentTag,
   getApiKeyFromSession,
   getAppOrigin,
@@ -29,12 +30,13 @@ import {
   nextBackoffDelay,
   normalizeCaptionBatch,
   recordUploadError,
+  resolveCallPresentation,
+  resolveFinalizeCall,
   setApiKeyInSession,
   setAppOrigin,
 } from "./shared.js";
 
 const STORAGE_DEFAULTS = {
-  appOrigin: "https://usegauge.vercel.app",
   pendingCaptions: [],
   liveSessionId: null,
   liveMeetingTitle: "",
@@ -75,62 +77,93 @@ async function setStored(values) {
   });
 }
 
+// Auth-split: API-key validity and web-session validity are tracked
+// separately (additive fields on authStatus; old stored shapes without
+// them read as "not proven" — null-safe by design).
+//   apiKeyValid    — a cn_live_/cn_test_ key validated this refresh
+//   webSessionValid — a Clerk __session cookie exchanged successfully
+//                     (or AUTH_SYNC arrived from the signed-in web page)
+// state stays "signed_in" when EITHER is proven (captures upload via the
+// API key). The website checks its session when opening the dashboard.
+// A definitively rejected key/session clears signed_in; a transient
+// network failure preserves previously proven flags without granting new
+// ones. Identical statuses are not rewritten (popup listens to storage).
 async function refreshAuthStatus() {
   const stored = await getStored({ authStatus: { state: "unknown" } });
+  const prev = stored.authStatus || {};
   let apiKey = await getApiKeyFromSession();
 
-  // 1. If we have an apiKey, verify it and ensure plan/email are fresh
+  let apiKeyValid = false;
+  let webSessionValid = false;
+  let networkFailed = false;
+  let plan = prev.plan || "free";
+  let email = prev.email || "";
+
+  // 1. Validate the stored API key (definitive rejection vs network blip).
   if (apiKey) {
-    try {
-      const session = await fetchSessionStatus(apiKey);
-      if (session && session.authenticated) {
-        const plan = (session.plan || stored.authStatus?.plan || "free").toLowerCase();
-        const email = session.user?.email || stored.authStatus?.email || "";
-        if (stored.authStatus?.plan !== plan || stored.authStatus?.email !== email || stored.authStatus?.state !== "signed_in") {
-          const status = { state: "signed_in", plan, email, at: Date.now() };
-          await setStored({ authStatus: status });
-          return status;
-        }
-        return stored.authStatus;
-      }
-    } catch {
-      // network failure — preserve existing signed-in status
-      if (stored.authStatus?.state === "signed_in") {
-        return stored.authStatus;
-      }
+    const { session, networkError } = await fetchSessionStatusDetailed(apiKey);
+    if (session && session.authenticated) {
+      apiKeyValid = true;
+      plan = (session.plan || plan).toLowerCase();
+      email = session.user?.email || email;
+    } else if (networkError) {
+      networkFailed = true;
     }
   }
 
-  // 2. If no apiKey (or key verification failed), attempt auto-exchange using Clerk cookie
+  // 2. Attempt Clerk-cookie exchange — the only path that proves a web
+  //    session (and mints/refreshes the API key).
   const clerkToken = await getClerkSessionToken();
   if (clerkToken) {
-    try {
-      const exchange = await exchangeSessionTokenForKey(clerkToken);
-      if (exchange && (exchange.raw || exchange.user)) {
-        apiKey = exchange.raw || clerkToken;
-        if (apiKey) {
-          await setApiKeyInSession(apiKey);
-        }
-        const plan = (exchange.plan || stored.authStatus?.plan || "free").toLowerCase();
-        const email = exchange.user?.email || stored.authStatus?.email || "";
-        const status = { state: "signed_in", plan, email, at: Date.now() };
-        await setStored({ authStatus: status });
-        return status;
-      }
-    } catch (err) {
-      console.warn("[Gauge] Cookie key exchange failed", err);
+    const { data: exchange, networkError } = await exchangeSessionTokenForKeyDetailed(clerkToken);
+    if (exchange && (exchange.raw || exchange.user)) {
+      webSessionValid = true;
+      apiKeyValid = true;
+      apiKey = exchange.raw || clerkToken;
+      await setApiKeyInSession(apiKey);
+      plan = (exchange.plan || plan).toLowerCase();
+      email = exchange.user?.email || email;
+    } else if (networkError) {
+      networkFailed = true;
     }
   }
 
-  // 3. If stored auth status was signed in and network is offline, keep it
-  if (stored.authStatus?.state === "signed_in" && stored.authStatus?.email) {
-    return stored.authStatus;
+  // 3. Total network failure with nothing freshly proven: preserve the
+  //    previously proven flags/state (offline capture), grant nothing new.
+  if (networkFailed && !apiKeyValid && !webSessionValid) {
+    if (prev.state === "signed_in" && (prev.webSessionValid === true || prev.apiKeyValid === true)) {
+      return prev;
+    }
+    if (prev.state === "signed_in" && prev.email) {
+      // Legacy stored shape (pre-split): key was proven at some point but
+      // the web session was never proven — do not upgrade it to web-valid.
+      const status = { state: "signed_in", plan, email, apiKeyValid: true, webSessionValid: false, at: Date.now() };
+      await setStored({ authStatus: status });
+      return status;
+    }
   }
 
-  // 4. Truly no session, key, or cookie found
-  const status = { state: "needs_sign_in", plan: "free", email: "", at: Date.now() };
-  await setStored({ authStatus: status });
-  return status;
+  // 4. Either credential proven this refresh → signed in (flags say which).
+  if (apiKeyValid || webSessionValid) {
+    const status = { state: "signed_in", plan, email, apiKeyValid, webSessionValid, at: Date.now() };
+    const unchanged =
+      prev.state === status.state &&
+      prev.plan === status.plan &&
+      prev.email === status.email &&
+      prev.apiKeyValid === status.apiKeyValid &&
+      prev.webSessionValid === status.webSessionValid;
+    if (!unchanged) await setStored({ authStatus: status });
+    return unchanged ? prev : status;
+  }
+
+  // 5. No valid key and no valid web session (definitive rejections, or
+  //    nothing stored at all) → needs sign-in. Never preserve signed_in
+  //    on API-key validation failure alone.
+  const status = { state: "needs_sign_in", plan: "free", email: "", apiKeyValid: false, webSessionValid: false, at: Date.now() };
+  const unchanged =
+    prev.state === status.state && prev.apiKeyValid === false && prev.webSessionValid === false;
+  if (!unchanged) await setStored({ authStatus: status });
+  return unchanged ? prev : status;
 }
 
 // --- Offscreen lifecycle (lazy: only on the user's Record click) ---
@@ -234,15 +267,23 @@ async function queueFinalize({ sessionId, meetingTitle, captions }) {
     }
 
     const result = await response.json().catch(() => null);
-    const callId = result?.id || result?.callId || sessionId;
-    const callUrl = result?.callUrl || (callId ? `${origin}/app/calls/${callId}` : "");
+    // Honest finalize contract: only a real server callId (never the
+    // extension sessionId) may be linked/shown as ready, and "Analysis
+    // Ready" requires analysisAvailable === true from the server.
+    const { callId, callUrl: resolvedCallUrl, analysisAvailable } = resolveFinalizeCall(result, origin);
+    const callUrl = resolvedCallUrl || `${origin}/app/calls`;
     const lastAnalyzedCall = {
       id: callId,
       callUrl,
+      analysisAvailable,
       meetingTitle: meetingTitle || "Sales Call",
-      summary: result?.summary || "Meeting summary processed.",
-      actionItems: result?.actionItems || [],
-      healthScore: result?.healthScore ?? null,
+      summary: analysisAvailable
+        ? result?.summary || "Meeting summary processed."
+        : callId
+          ? result?.summary || "Transcript saved. Analysis is not available yet — open the call to review it."
+          : "Transcript saved. Open Gauge to view your calls.",
+      actionItems: analysisAvailable ? result?.actionItems || [] : [],
+      healthScore: analysisAvailable ? result?.healthScore ?? null : null,
       at: Date.now(),
     };
 
@@ -257,13 +298,31 @@ async function queueFinalize({ sessionId, meetingTitle, captions }) {
     });
 
     if (chrome.notifications?.create) {
-      chrome.notifications.create(`gauge-call-${callId}`, {
-        type: "basic",
-        iconUrl: "icon128.png",
-        title: "Gauge — Call Analysis Ready! ⚡",
-        message: `${meetingTitle || "Sales Call"} notes are ready to view. Click to open summary.`,
-        priority: 2,
-      });
+      if (analysisAvailable) {
+        chrome.notifications.create(`gauge-call-${callId}`, {
+          type: "basic",
+          iconUrl: "icon128.png",
+          title: "Gauge — Call Analysis Ready! ⚡",
+          message: `${meetingTitle || "Sales Call"} notes are ready to view. Click to open summary.`,
+          priority: 2,
+        });
+      } else if (callId) {
+        chrome.notifications.create(`gauge-call-${callId}`, {
+          type: "basic",
+          iconUrl: "icon128.png",
+          title: "Gauge — Transcript Saved",
+          message: `${meetingTitle || "Sales Call"} was saved, but analysis couldn't complete yet. Click to open it.`,
+          priority: 2,
+        });
+      } else {
+        chrome.notifications.create(`gauge-upload-${sessionId}`, {
+          type: "basic",
+          iconUrl: "icon128.png",
+          title: "Gauge — Transcript Uploaded",
+          message: `${meetingTitle || "Sales Call"} captions were uploaded. Open Gauge to view your calls.`,
+          priority: 2,
+        });
+      }
     }
 
     const storedTab = await getStored({ lastMeetingTabId: null });
@@ -346,8 +405,13 @@ if (hasChrome() && chrome.runtime?.onMessage) {
         if (message.appOrigin) {
           await setAppOrigin(message.appOrigin);
         }
+        // AUTH_SYNC only arrives from the signed-in web page, so it proves
+        // a web session; the API key is valid only if one was supplied or
+        // successfully exchanged from the Clerk cookie just now.
+        let apiKeyValid = false;
         if (message.apiKey) {
           await setApiKeyInSession(message.apiKey);
+          apiKeyValid = true;
         } else {
           const clerkToken = await getClerkSessionToken();
           if (clerkToken) {
@@ -355,6 +419,7 @@ if (hasChrome() && chrome.runtime?.onMessage) {
               const exchange = await exchangeSessionTokenForKey(clerkToken);
               if (exchange?.raw) {
                 await setApiKeyInSession(exchange.raw);
+                apiKeyValid = true;
               }
             } catch {}
           }
@@ -363,10 +428,16 @@ if (hasChrome() && chrome.runtime?.onMessage) {
         const existingAuth = stored.authStatus || {};
         const plan = (message.plan || existingAuth.plan || "free").toLowerCase();
         const email = message.user?.email || existingAuth.email || "";
-        const status = { state: "signed_in", plan, email, at: Date.now() };
+        const status = {
+          state: "signed_in",
+          plan,
+          email,
+          apiKeyValid: apiKeyValid || existingAuth.apiKeyValid === true,
+          webSessionValid: true,
+          at: Date.now(),
+        };
         await setStored({
           authStatus: status,
-          ...(message.appOrigin ? { appOrigin: message.appOrigin } : {}),
         });
         sendResponse?.({ ok: true, status });
       })().catch((err) => {
@@ -544,23 +615,41 @@ if (hasChrome() && chrome.runtime?.onMessage) {
     if (message.type === MESSAGE_TYPES.OFFSCREEN_DONE) {
       (async () => {
         await setStored({ recording: false });
-        if (message.id) {
+        if (message.empty) return;
+        const origin = await getAppOrigin();
+        const { callId, callUrl, analysisAvailable } = resolveCallPresentation(message, origin);
+        if (!callId) {
+          if (chrome.notifications?.create) {
+            chrome.notifications.create(`gauge-upload-${Date.now()}`, {
+              type: "basic",
+              iconUrl: "icon128.png",
+              title: "Gauge — Upload Not Confirmed",
+              message: `${message.meetingTitle || "Sales Call"} finished uploading, but Gauge didn't confirm a saved call. Open Gauge to check your calls.`,
+              priority: 2,
+            });
+          }
+          return;
+        }
+        {
           const lastAnalyzedCall = {
-            id: message.id,
-            callUrl: message.callUrl,
+            id: callId,
+            callUrl,
+            analysisAvailable,
             meetingTitle: message.meetingTitle,
-            summary: message.summary || "",
-            actionItems: message.actionItems || [],
-            healthScore: message.healthScore ?? null,
+            summary: analysisAvailable ? message.summary || "" : "",
+            actionItems: analysisAvailable ? message.actionItems || [] : [],
+            healthScore: analysisAvailable ? message.healthScore ?? null : null,
             at: Date.now(),
           };
           await setStored({ lastAnalyzedCall });
           if (chrome.notifications?.create) {
-            chrome.notifications.create(`gauge-call-${message.id}`, {
+            chrome.notifications.create(`gauge-call-${callId}`, {
               type: "basic",
               iconUrl: "icon128.png",
-              title: "Gauge — Call Analysis Ready! ⚡",
-              message: `${message.meetingTitle || "Sales Call"} notes are ready to view. Click to open summary.`,
+              title: analysisAvailable ? "Gauge — Call Analysis Ready! ⚡" : "Gauge — Call Saved",
+              message: analysisAvailable
+                ? `${message.meetingTitle || "Sales Call"} notes are ready to view. Click to open summary.`
+                : `${message.meetingTitle || "Sales Call"} was saved. Click to open the call.`,
               priority: 2,
             });
           }
@@ -650,7 +739,7 @@ if (hasChrome() && chrome.runtime?.onMessage) {
       const name = changeInfo?.cookie?.name || "";
       if (
         name === "__session" ||
-        domain.includes("usegauge.vercel.app") ||
+        domain.includes("havegauge.in") ||
         domain.includes("localhost") ||
         domain.includes("127.0.0.1")
       ) {
@@ -689,8 +778,10 @@ if (hasChrome() && chrome.runtime?.onMessage) {
   if (hasChrome() && chrome.notifications?.onClicked) {
     chrome.notifications.onClicked.addListener(async () => {
       const stored = await getStored({ lastAnalyzedCall: null });
-      if (stored.lastAnalyzedCall?.callUrl && chrome.tabs?.create) {
-        chrome.tabs.create({ url: stored.lastAnalyzedCall.callUrl });
+      if (stored.lastAnalyzedCall && chrome.tabs?.create) {
+        const origin = await getAppOrigin();
+        const { callUrl } = resolveCallPresentation(stored.lastAnalyzedCall, origin);
+        chrome.tabs.create({ url: callUrl || `${origin}/app/calls` });
       }
     });
   }

@@ -3,10 +3,14 @@ import { auth } from "@clerk/nextjs/server";
 import prisma from "@/lib/prisma";
 import { getUserByClerkId } from "@/lib/get-user";
 import { requireRole } from "@/lib/rbac";
+import { checkFeatureAccess } from "@/lib/entitlements";
+import { cacheDel, makeCacheKey } from "@/lib/cache";
+import { getIntegrationAccess } from "@/lib/integrations/token-refresh";
+import { CRMError } from "@/services/crm/error";
 import { HubSpotService } from "@/services/crm/hubspot";
 import { SalesforceService } from "@/services/crm/salesforce";
 import { TeamsService } from "@/services/crm/teams";
-import { decryptConfig } from "@/lib/integrations/config-crypto";
+import type { CRMCall } from "@/types/crm";
 
 export async function POST(
   req: NextRequest,
@@ -19,33 +23,29 @@ export async function POST(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const user = await getUserByClerkId(clerkUserId);
-    let userTeamId = user.teamId;
-    if (!userTeamId) {
-      const personalTeam = await prisma.team.create({
-        data: {
-          name: `${user.name || "Personal"}'s Workspace`,
-          slug: `team-${user.id.slice(0, 8)}-${Date.now().toString(36)}`,
-          ownerId: user.id,
-          companyName: user.companyName || "Gauge Workspace",
-        },
-      });
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { teamId: personalTeam.id },
-      });
-      userTeamId = personalTeam.id;
+    const body = await req.json().catch(() => null);
+    const provider: unknown = body?.provider;
+    if (provider !== "hubspot" && provider !== "salesforce" && provider !== "teams") {
+      return NextResponse.json({ error: "Invalid provider" }, { status: 400 });
     }
 
-    const { allowed } = await requireRole(clerkUserId, userTeamId, "ADMIN");
+    const gate = await checkFeatureAccess(clerkUserId, "crm_sync");
+    if (!gate.allowed) {
+      return NextResponse.json(
+        { error: gate.reason ?? "CRM sync requires a paid plan", upgradeUrl: gate.upgradeUrl },
+        { status: 403 },
+      );
+    }
+
+    const user = await getUserByClerkId(clerkUserId);
+    const teamId = user.teamId;
+    if (!teamId) {
+      return NextResponse.json({ error: "Connect your CRM before syncing a call" }, { status: 409 });
+    }
+
+    const { allowed } = await requireRole(clerkUserId, teamId, "ADMIN");
     if (!allowed) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const { provider } = await req.json();
-
-    if (!provider || !["hubspot", "salesforce", "teams"].includes(provider)) {
-      return NextResponse.json({ error: "Invalid provider" }, { status: 400 });
     }
 
     const call = await prisma.call.findUnique({
@@ -55,80 +55,60 @@ export async function POST(
         decisions: true,
         nextSteps: true,
         analytics: true,
-        user: { select: { teamId: true } },
       },
     });
 
     if (!call) {
       return NextResponse.json({ error: "Call not found" }, { status: 404 });
     }
-
-    // The call must belong to the admin's team — auto-link if owner is solo
-    if (call.userId === user.id && (!call.teamId || !call.user?.teamId)) {
-      await prisma.call.update({
-        where: { id: call.id },
-        data: { teamId: userTeamId },
-      });
-    } else if (call.user?.teamId !== userTeamId && call.teamId !== userTeamId) {
+    if (call.userId !== user.id && !(call.sharedWithTeam && call.teamId === teamId)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const integration = await prisma.integration.findFirst({
-      where: { teamId: userTeamId, provider },
-    });
-
-    let instanceUrl: string | undefined;
-    if (integration?.config) {
-      try {
-        // Legacy plaintext passes through; `v1:` envelopes are decrypted.
-        const parsed = JSON.parse(decryptConfig(integration.config) ?? "");
-        instanceUrl = parsed.instanceUrl ?? undefined;
-      } catch {
-        return NextResponse.json({ error: "Integration not configured" }, { status: 400 });
-      }
-    }
-
-    const crmCall = {
+    const crmCall: CRMCall = {
+      id: call.id,
       filename: call.filename,
       createdAt: call.createdAt,
       transcript: call.transcript,
       summary: call.summary,
       analytics: call.analytics,
-      actionItems: call.actionItems.map(a => ({ task: a.task, owner: a.owner, due: a.due })),
-      decisions: call.decisions.map(d => ({ content: d.content })),
-      nextSteps: call.nextSteps.map(n => ({ step: n.step, date: n.date })),
+      actionItems: call.actionItems,
+      decisions: call.decisions,
+      nextSteps: call.nextSteps,
     };
 
-    let result;
+    let result: { contactId?: string; dealId?: string; opportunityId?: string; taskId?: string };
+    let recordId: string | undefined;
     if (provider === "hubspot") {
-      const hubspot = new HubSpotService(userTeamId);
-      result = await hubspot.syncCall(crmCall);
+      result = await new HubSpotService(teamId).syncCall(crmCall);
+      recordId = result.dealId;
     } else if (provider === "salesforce") {
-      const salesforce = new SalesforceService(userTeamId, instanceUrl);
-      result = await salesforce.syncCall(crmCall);
+      result = await new SalesforceService(teamId).syncCall(crmCall);
+      recordId = result.opportunityId;
     } else {
-      const teams = new TeamsService();
-      const mockToken = integration?.config
-        ? JSON.parse(decryptConfig(integration.config) ?? "{}").accessToken
-        : null;
-      result = await teams.syncCall(crmCall, mockToken || "");
+      const access = await getIntegrationAccess(teamId, "teams");
+      if (!access) throw new CRMError("Teams not connected. Reconnect Teams and try again.", 409);
+      result = await new TeamsService(access.planId).syncCall(crmCall, access.accessToken);
+      recordId = result.taskId;
+    }
+    if (!recordId) {
+      throw new CRMError("CRM sync did not return a record ID", 502);
     }
 
     await prisma.call.update({
       where: { id },
-      data: {
-        crmSynced: true,
-        crmProvider: provider,
-        crmRecordId: (result as any).contactId || (result as any).dealId || (result as any).opportunityId || (result as any).taskId || "",
-      },
+      data: { crmSynced: true, crmProvider: provider, crmRecordId: recordId },
     });
+    await cacheDel(makeCacheKey("calls", user.id, id));
+    if (call.userId !== user.id) await cacheDel(makeCacheKey("calls", call.userId, id));
 
     return NextResponse.json({ success: true, result });
   } catch (error) {
+    if (error instanceof CRMError) {
+      if (error.status >= 500) console.error("CRM sync error:", error.message);
+      return NextResponse.json({ error: error.clientMessage }, { status: error.status });
+    }
     console.error("CRM sync error:", error);
-    return NextResponse.json(
-      { error: "CRM sync failed" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "CRM sync failed" }, { status: 500 });
   }
 }

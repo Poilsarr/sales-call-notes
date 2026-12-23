@@ -16,6 +16,9 @@ import {
 } from "@/lib/integrations/dev-sandbox";
 import { decryptConfig, encryptConfig } from "@/lib/integrations/config-crypto";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { checkFeatureAccess } from "@/lib/entitlements";
+import type { FeatureId } from "@/lib/plans";
+import { TEAMS_SCOPES } from "@/lib/integrations/teams-scopes";
 
 type SupportedProvider = "hubspot" | "salesforce" | "teams" | "slack" | "google_calendar";
 
@@ -72,13 +75,6 @@ const HUBSPOT_SCOPES = [
 
 const SALESFORCE_SCOPES = ["api", "refresh_token", "offline_access"];
 
-const TEAMS_SCOPES = [
-  "offline_access",
-  "User.Read",
-  "Calendars.ReadWrite",
-  "OnlineMeetings.ReadWrite",
-];
-
 const SLACK_SCOPES = [
   "chat:write",
   "chat:write.public",
@@ -90,6 +86,15 @@ const SLACK_SCOPES = [
 function isSupportedProvider(value: string | null): value is SupportedProvider {
   return value === "hubspot" || value === "salesforce" || value === "teams" || value === "slack" || value === "google_calendar";
 }
+
+// Plan features gating OAuth connect initiation per provider (plans.ts).
+// google_calendar/linkedin/x have no feature key and are not gated here.
+const PROVIDER_FEATURE: Partial<Record<SupportedProvider, FeatureId>> = {
+  hubspot: "crm_sync_hubspot",
+  salesforce: "crm_sync_salesforce",
+  teams: "crm_sync_teams",
+  slack: "slack_integration",
+};
 
 function getRedirectUri(reqOrigin?: string | null) {
   return `${getAppUrl(reqOrigin)}/integrations`;
@@ -403,6 +408,7 @@ async function exchangeSalesforceCode(code: string, verifier?: string, reqOrigin
     access_token: string;
     refresh_token?: string;
     instance_url?: string;
+    expires_in?: number;
     scope?: string;
     token_type?: string;
   };
@@ -411,6 +417,7 @@ async function exchangeSalesforceCode(code: string, verifier?: string, reqOrigin
     accessToken: data.access_token,
     refreshToken: data.refresh_token ?? null,
     instanceUrl: data.instance_url ?? null,
+    expiresAt: data.expires_in ? new Date(Date.now() + data.expires_in * 1000).toISOString() : null,
     scope: data.scope ?? SALESFORCE_SCOPES.join(" "),
     tokenType: data.token_type ?? "Bearer",
   };
@@ -505,6 +512,23 @@ export async function GET(req: NextRequest) {
       }
 
       const reqOrigin = req.nextUrl.origin;
+      // Plan gate on connect initiation (hubspot/salesforce/teams/slack).
+      // Dev-sandbox mode bypasses the gate, mirroring how it bypasses the
+      // "configured" checks below (demo/local fake credentials).
+      const requiredFeature = PROVIDER_FEATURE[providerParam];
+      if (requiredFeature && !isDevSandboxEnabled()) {
+        const gate = await checkFeatureAccess(user.clerkId, requiredFeature);
+        if (!gate.allowed) {
+          return NextResponse.json(
+            {
+              error: `${providerParam} integration requires ${gate.reason ?? "a paid plan"}`,
+              upgradeUrl: gate.upgradeUrl ?? "/pricing",
+              plan: gate.plan,
+            },
+            { status: 403 },
+          );
+        }
+      }
       // Guard: never start an OAuth flow when the minimal OAuth credential
       // for that provider is missing. This prevents a 500 throw leaking as
       // an unhandled exception, while staying permissive enough for PKCE
@@ -607,11 +631,25 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid OAuth state" }, { status: 403 });
     }
 
-    const teamId = await ensureTeamId(user);
-
     if (provider === "slack") {
       return NextResponse.json({ error: "Use /api/integrations/slack/callback for Slack" }, { status: 400 });
     }
+    if (provider === "google_calendar") {
+      return NextResponse.json({ error: "Use /api/integrations/google/callback for Google Calendar" }, { status: 400 });
+    }
+
+    const requiredFeature = PROVIDER_FEATURE[provider];
+    if (requiredFeature && !isDevSandboxEnabled()) {
+      const gate = await checkFeatureAccess(user.clerkId, requiredFeature);
+      if (!gate.allowed) {
+        return NextResponse.json(
+          { error: gate.reason ?? "Integration requires a paid plan", upgradeUrl: gate.upgradeUrl },
+          { status: 403 },
+        );
+      }
+    }
+
+    const teamId = await ensureTeamId(user);
 
     const { allowed } = await requireRole(user.clerkId, teamId, "ADMIN");
     if (!allowed) {

@@ -96,6 +96,7 @@ function mockAdminTeamUser() {
     email: "test@example.com",
     name: "Test User",
     teamId: "team-1",
+    plan: "PRO",
   });
   mockRequireRole.mockResolvedValue({ allowed: true, userRole: "ADMIN" });
 }
@@ -112,6 +113,17 @@ describe("Slack Connect", () => {
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toEqual({ error: "Unauthorized" });
+  });
+
+  it("redirects a Free user to pricing before starting OAuth", async () => {
+    mockAuth.mockResolvedValue({ userId: "test-user" });
+    mockGetUserByClerkId.mockResolvedValue({ id: "user-1", plan: "FREE" });
+    mockDevSandboxEnabled.mockReturnValue(false);
+
+    const response = await ConnectGET();
+
+    expect(response.headers.get("location")).toContain("/pricing?feature=slack_integration");
+    expect(mockCookieStore.set).not.toHaveBeenCalled();
   });
 
   it("returns 403 for a team member", async () => {
@@ -327,6 +339,7 @@ describe("Slack Callback", () => {
       email: "test@example.com",
       name: "Test User",
       teamId: null,
+      plan: "PRO",
     });
     mockDevSandboxEnabled.mockReturnValue(true);
     mockDevSandboxCredentials.mockReturnValue(SLACK_SANDBOX_CREDS);

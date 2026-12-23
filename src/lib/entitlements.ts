@@ -28,8 +28,14 @@ export async function checkFeatureAccess(
     };
   }
 
-  if (feature === "upload_audio" && plan.uploadLimit !== "unlimited" && metadata?.currentUsage !== undefined) {
-    if (metadata.currentUsage >= plan.uploadLimit) {
+  if (feature === "upload_audio" && plan.uploadLimit !== "unlimited") {
+    // Server-derived usage: count Calls by DB user id when the caller did
+    // not supply currentUsage (previously the limit was only enforced for
+    // callers who volunteered a usage number — i.e. never). Minute-limit
+    // enforcement pre-upload is Phase 2 (needs duration metadata).
+    const currentUsage =
+      metadata?.currentUsage ?? (user?.id ? await getUsageCount(user.id) : undefined);
+    if (currentUsage !== undefined && currentUsage >= plan.uploadLimit) {
       return {
         allowed: false,
         plan: planTier,
@@ -55,6 +61,10 @@ function getRequiredPlanTier(feature: FeatureId): string {
   return "a paid plan";
 }
 
+/**
+ * Monthly Call count. `userId` is the DB user id (Call.userId FK) — callers
+ * must resolve Clerk→DB first via getUserByClerkId (getUserPlan does).
+ */
 export async function getUsageCount(userId: string): Promise<number> {
   const startOfMonth = new Date();
   startOfMonth.setDate(1);
@@ -69,6 +79,6 @@ export async function getUserPlan(userId: string): Promise<{ tier: PlanTier; usa
   const user = await getUserByClerkId(userId);
   const tier: PlanTier = ((user?.plan?.toLowerCase() as PlanTier) || "free") as PlanTier;
   const plan = getPlan(tier);
-  const usage = await getUsageCount(user.id);
+  const usage = user?.id ? await getUsageCount(user.id) : 0;
   return { tier, usage, limit: plan.uploadLimit === "unlimited" ? "unlimited" : plan.uploadLimit as number };
 }

@@ -34,7 +34,7 @@ WHAT IT NEVER DOES
 - Your API key lives in chrome.storage.session (memory-only, cleared when the browser closes) — never in persistent local storage.
 - Zero third-party SDKs or analytics in the extension. Network calls go only to the meeting page you are on and to the Gauge app origin.
 
-Learn more: https://usegauge.vercel.app/privacy
+Learn more: https://www.havegauge.in/privacy
 
 ## Permissions — justification (all tied to the Record-click capture)
 
@@ -55,7 +55,7 @@ Host permissions:
 | https://teams.cloud.microsoft/* | Modern Microsoft Teams domain where caption scraping + tab audio capture run. |
 | https://teams.live.com/* | Microsoft Teams personal/live meetings where capture runs. |
 | https://*.zoom.us/* | Meeting pages where caption scraping + tab audio capture run — and only there. |
-| https://usegauge.vercel.app/* | Gauge API origin: /api/upload-url, /api/analyze, /api/v1/calls with the user's Bearer key. No other origin receives extension traffic. |
+| https://www.havegauge.in/* | Gauge API origin: /api/upload-url, /api/analyze, /api/v1/calls with the user's Bearer key. No other origin receives extension traffic. |
 
 Removed (deliberately NOT requested): identity, activeTab, cookies. Auth is a pasted Bearer key, so the extension never touches browser identity or cookies.
 
@@ -64,7 +64,7 @@ Removed (deliberately NOT requested): identity, activeTab, cookies. Auth is a pa
 - Record-click-only audio: capture starts on the user's Record click and ends on Stop; there is no passive or background recording.
 - API key in chrome.storage.session: memory-only, cleared on browser close, sent solely as an Authorization: Bearer header to the Gauge app origin.
 - Zero third-party SDKs: no analytics, ads, crash-reporting, or external scripts bundled or loaded.
-- Privacy policy: https://usegauge.vercel.app/privacy
+- Privacy policy: https://www.havegauge.in/privacy
 - Support: <SUPPORT_EMAIL>
 
 ## Reviewer test instructions
@@ -77,7 +77,7 @@ returned ONCE. Guards mirror `POST /api/v1/keys`: 5/hr per-user creation cap
 `extension-<yyyy-mm-dd>`.
 
 Steps to test the submission:
-1. Sign in to https://usegauge.vercel.app with a Clerk account on a plan with API access (Pro).
+1. Sign in to https://www.havegauge.in with a Clerk account on a plan with API access (Pro).
 2. As that signed-in user, `POST /api/v1/keys/exchange` (session cookie auth). Copy the returned `raw` key (`cn_live_…` / `cn_test_…`).
 3. Install the submitted extension build, open the Gauge side panel, paste the Bearer key.
 4. Join a Google Meet / Teams / Zoom meeting in a tab, then click Record in the side panel. Confirm capture starts only at that click.

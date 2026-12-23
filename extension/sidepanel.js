@@ -22,6 +22,7 @@ import {
   getApiKeyFromSession,
   getCachedAppOrigin,
   getPlanLimits,
+  resolveCallPresentation,
   isValidApiKeyFormat,
   setApiKeyInSession,
 } from "./shared.js";
@@ -282,10 +283,23 @@ function renderPostCallCard(callData) {
   currentLastAnalyzedCall = callData;
   setHidden("postCallCard", false);
 
+  const { callId, callUrl, analysisAvailable } = resolveCallPresentation(callData);
+  const hasCall = Boolean(callId);
   setText("postCallTitle", callData.meetingTitle || "Sales Meeting");
-  setText("postCallSummaryPreview", callData.summary || "Summary generated successfully. View full details in Gauge.");
+  setText("postCallSummaryPreview", analysisAvailable
+    ? callData.summary || "Open the call in Gauge to review the analysis."
+    : hasCall
+      ? "Call saved. Analysis is unavailable."
+      : "No call was confirmed by Gauge yet. Open Gauge to check your calls.");
+  for (const id of ["copySummaryBtn", "copyActionsBtn", "emailRecapBtn"]) {
+    setHidden(id, !analysisAvailable);
+  }
 
-  if (typeof callData.healthScore === "number") {
+  if (!hasCall) {
+    setText("postCallHealthBadge", "Not Confirmed");
+  } else if (!analysisAvailable) {
+    setText("postCallHealthBadge", "Call Saved");
+  } else if (typeof callData.healthScore === "number") {
     setText("postCallHealthBadge", `${callData.healthScore}% Health Score`);
   } else {
     setText("postCallHealthBadge", "Analysis Ready");
@@ -293,7 +307,7 @@ function renderPostCallCard(callData) {
 
   const openBtn = el("openFullCallBtn");
   if (openBtn) {
-    openBtn.href = callData.callUrl || (callData.id ? buildCallDetailUrl(callData.id) : "#");
+    openBtn.href = callUrl || `${getCachedAppOrigin()}/app/calls`;
   }
 }
 
@@ -914,10 +928,11 @@ if (hasChrome() && chrome.runtime?.onMessage) {
       const downloadRow = el("downloadRow");
       if (downloadRow) downloadRow.style.display = "none";
       if (message?.id) {
-        setStatus(`Done - summary: ${buildCallDetailUrl(message.id)}`);
+        setStatus(message.analysisAvailable === true ? "Call analysis ready." : "Call saved. Analysis is unavailable.");
         renderPostCallCard({
           id: message.id,
           callUrl: message.callUrl,
+          analysisAvailable: message.analysisAvailable,
           meetingTitle: message.meetingTitle,
           summary: message.summary,
           actionItems: message.actionItems,
@@ -943,8 +958,10 @@ if (hasChrome() && chrome.runtime?.onMessage) {
             });
           });
         }
-      } else {
+      } else if (message?.empty) {
         setStatus("Done - nothing audible was captured.");
+      } else {
+        setStatus("Upload finished, but no saved call was confirmed. Open Gauge to check your calls.");
       }
       el("sendBtn").disabled = true;
       loadCalls({ force: true });

@@ -25,7 +25,6 @@ function extractBearerKey(authHeader: string | null | undefined): string | null 
   return candidate;
 }
 
-
 // FAPI host is encoded in the publishable key; custom domains aren't covered by *.clerk.com.
 // Deriving it from the key prevents recurrence if the Clerk domain/instance changes.
 // Fallback keeps prod working if decoding/validation ever fails at the edge.
@@ -59,6 +58,14 @@ const isPublicApi = createRouteMatcher([
   "/api/upload-url",
   "/api/analyze",
   "/api/transcribe(.*)",
+  // Anonymous-but-verified endpoints: middleware must not 401 these before
+  // in-route verification runs (leads rate-limit/honeypot, Slack HMAC
+  // signature, GDPR export HMAC token, public extension archive).
+  "/api/leads",
+  "/api/slack/events",
+  "/api/slack/commands",
+  "/api/user/export/download",
+  "/api/extension/download",
 ]);
 const isProtectedRoute = createRouteMatcher([
   "/api/(.*)",
@@ -68,8 +75,11 @@ const isProtectedRoute = createRouteMatcher([
   "/integrations(.*)",
   "/settings(.*)",
   "/billing(.*)",
-  "/live(.*)",
+  // /live is a public marketing/tool page (SEO metadata, anonymous use) —
+  // intentionally NOT protected; it stays in the matcher only for CSP.
   "/admin(.*)",
+  "/onboarding(.*)",
+  "/welcome(.*)",
   "/extension/connect(.*)",
 ]);
 
@@ -93,6 +103,8 @@ const isMarketingRoute = createRouteMatcher([
   "/blog",
   "/blog/(.*)",
   "/status",
+  "/live",
+  "/live/(.*)",
   "/sign-in(.*)",
   "/sign-up(.*)",
 ]);
@@ -100,13 +112,19 @@ const isMarketingRoute = createRouteMatcher([
 export default clerkMiddleware(async (auth, req: NextRequest) => {
   try {
     const hasBearerKey = Boolean(extractBearerKey(req.headers.get("authorization")));
+    // A format-valid Bearer key bypasses the Clerk session check ONLY for
+    // /api/* requests, where per-route handlers validate the key against
+    // the DB (resolveRequestUser). HTML page requests must never skip the
+    // session check on a well-formed-but-unverified Bearer token.
+    const bearerBypassesAuth =
+      hasBearerKey && req.nextUrl.pathname.startsWith("/api/");
 
-    if (!isMarketingRoute(req) && !hasBearerKey) {
+    if (!isMarketingRoute(req) && !bearerBypassesAuth) {
       const rateLimitResponse = await rateLimitMiddleware(req);
       if (rateLimitResponse) return rateLimitResponse;
     }
 
-    if (isProtectedRoute(req) && !isPublicApi(req) && !hasBearerKey) {
+    if (isProtectedRoute(req) && !isPublicApi(req) && !bearerBypassesAuth) {
       const { userId } = await auth();
       if (!userId) {
         if (req.nextUrl.pathname.startsWith("/api/")) {
@@ -135,7 +153,7 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
         ` *.clerk.com *.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com https://cdn.paddle.com ${clerkOrigins}`,
       "style-src 'self' 'unsafe-inline'",
       `img-src 'self' data: *.clerk.com *.clerk.accounts.dev https://img.clerk.com *.paddle.com *.hubspot.com *.salesforce.com *.googleusercontent.com ${clerkOrigins}`,
-      "media-src 'self' *.cloudfront.net",
+      "media-src 'self' *.cloudfront.net https://*.public.blob.vercel-storage.com",
       // PostHog ingest (browser). Note: analytics.ts trackEvent() is window-guarded
   // and cannot be used from route handlers — server emissions go through the
   // dedicated helper below (captureServerEvent), which uses an explicit
@@ -189,7 +207,10 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
 // auth() throws in production builds and every POST 500s.
 export const config = {
   matcher: [
-    "/api/((?!webhooks/hubspot|webhooks/salesforce|webhooks/clerk|paddle|health|partners|pricing-preview|billing/price-ids).*)",
+    // NOTE: pricing-preview is intentionally NOT excluded anymore — it is
+    // in isPublicApi (anonymous pricing page), but must pass through
+    // middleware so rateLimitMiddleware applies the generic /api bucket.
+    "/api/((?!webhooks/hubspot|webhooks/salesforce|webhooks/clerk|paddle|health|partners|billing/price-ids).*)",
     "/dashboard",
     "/dashboard/:path*",
     "/app",
@@ -202,8 +223,14 @@ export const config = {
     "/settings/:path*",
     "/billing",
     "/billing/:path*",
+    "/live",
     "/live/:path*",
+    "/admin",
     "/admin/:path*",
+    "/onboarding",
+    "/onboarding/:path*",
+    "/welcome",
+    "/welcome/:path*",
     "/share/:path*",
     "/extension/connect",
     "/extension/connect/:path*",

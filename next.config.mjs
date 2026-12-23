@@ -18,6 +18,16 @@ const nextConfig = {
   compiler: {
     removeConsole: process.env.NODE_ENV === 'production' ? { exclude: ['error', 'warn'] } : false,
   },
+  async redirects() {
+    // Clerk production sessions use havegauge.in. Older extensions and bookmarks
+    // still open these pages on the Vercel alias.
+    return ['/sign-in', '/sign-up', '/extension/connect', '/app', '/app/record', '/app/calls', '/app/calls/:id'].map((source) => ({
+      source,
+      has: [{ type: 'host', value: 'usegauge\\.vercel\\.app' }],
+      destination: `https://www.havegauge.in${source}`,
+      permanent: false,
+    }));
+  },
   async headers() {
     return [
       {

@@ -3,14 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   mockAuth,
   mockGetUserByClerkId,
-  mockPrismaUpdate,
+  mockPrismaUpdateMany,
   mockLogAuditAction,
   mockCaptureApiError,
   mockPaddleCancel,
 } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
   mockGetUserByClerkId: vi.fn(),
-  mockPrismaUpdate: vi.fn(),
+  mockPrismaUpdateMany: vi.fn(),
   mockLogAuditAction: vi.fn(),
   mockCaptureApiError: vi.fn(),
   mockPaddleCancel: vi.fn(),
@@ -27,7 +27,7 @@ vi.mock("@/lib/get-user", () => ({
 vi.mock("@/lib/prisma", () => ({
   default: {
     user: {
-      update: mockPrismaUpdate,
+      updateMany: mockPrismaUpdateMany,
     },
   },
 }));
@@ -60,7 +60,7 @@ import { POST } from "@/app/api/billing/cancel/route";
 
 describe("POST /api/billing/cancel", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
   it("returns 401 when unauthenticated", async () => {
@@ -86,15 +86,17 @@ describe("POST /api/billing/cancel", () => {
     await expect(response.json()).resolves.toEqual({ error: "No active subscription" });
   });
 
-  it("cancels at Paddle, keeps plan until effective date, uses webhook-consistent status", async () => {
+  it("uses Paddle’s scheduled date and preserves the current subscription status", async () => {
     mockAuth.mockResolvedValue({ userId: "test-user" });
     mockGetUserByClerkId.mockResolvedValue({
       id: "user-1",
       clerkId: "test-user",
       paddleSubscriptionId: "sub-123",
+      subscriptionStatus: "past_due",
+      cancellationEffectiveDate: null,
     });
-    mockPaddleCancel.mockResolvedValue({});
-    mockPrismaUpdate.mockResolvedValue({});
+    mockPaddleCancel.mockResolvedValue({ scheduledChange: { action: "cancel", effectiveAt: "2027-01-30T00:00:00Z" } });
+    mockPrismaUpdateMany.mockResolvedValue({});
 
     const response = await POST();
 
@@ -103,12 +105,11 @@ describe("POST /api/billing/cancel", () => {
     expect(mockPaddleCancel).toHaveBeenCalledWith("sub-123", {
       effectiveFrom: "next_billing_period",
     });
-    expect(mockPrismaUpdate).toHaveBeenCalledWith({
-      where: { clerkId: "test-user" },
-      data: {
-        subscriptionStatus: "canceled",
-        cancellationEffectiveDate: expect.any(Date),
+    expect(mockPrismaUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: "user-1", paddleSubscriptionId: "sub-123", subscriptionStatus: "past_due", cancellationEffectiveDate: null,
       },
+      data: { cancellationEffectiveDate: new Date("2027-01-30T00:00:00Z") },
     });
     expect(mockLogAuditAction).toHaveBeenCalledWith(
       "user-1",
@@ -131,7 +132,7 @@ describe("POST /api/billing/cancel", () => {
     const response = await POST();
 
     expect(response.status).toBe(502);
-    expect(mockPrismaUpdate).not.toHaveBeenCalled();
+    expect(mockPrismaUpdateMany).not.toHaveBeenCalled();
   });
 
   it("returns 500 when database update fails", async () => {
@@ -140,9 +141,11 @@ describe("POST /api/billing/cancel", () => {
       id: "user-1",
       clerkId: "test-user",
       paddleSubscriptionId: "sub-123",
+      subscriptionStatus: "past_due",
+      cancellationEffectiveDate: null,
     });
-    mockPaddleCancel.mockResolvedValue({});
-    mockPrismaUpdate.mockRejectedValue(new Error("DB error"));
+    mockPaddleCancel.mockResolvedValue({ scheduledChange: { action: "cancel", effectiveAt: "2027-01-30T00:00:00Z" } });
+    mockPrismaUpdateMany.mockRejectedValue(new Error("DB error"));
 
     const response = await POST();
 

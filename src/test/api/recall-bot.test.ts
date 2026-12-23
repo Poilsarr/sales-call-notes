@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   botUpdate: vi.fn(),
   botFindMany: vi.fn(),
   botFindFirst: vi.fn(),
+  callCreate: vi.fn(),
+  analyze: vi.fn(),
   emitMeetingReady: vi.fn(),
   fetch: vi.fn(),
 }));
@@ -22,6 +24,7 @@ vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: mocks.checkRateLimit }));
 vi.mock("@/lib/prisma", () => ({
   default: {
     user: { findUnique: mocks.userFindUnique },
+    call: { create: mocks.callCreate },
     botSession: {
       create: mocks.botCreate,
       update: mocks.botUpdate,
@@ -32,6 +35,11 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/lib/meeting-events", () => ({
   emitMeetingReady: mocks.emitMeetingReady,
+}));
+vi.mock("@/services/ai/analysis", () => ({
+  AnalysisService: class {
+    analyze = mocks.analyze;
+  },
 }));
 
 vi.stubGlobal("fetch", mocks.fetch);
@@ -200,9 +208,20 @@ describe("POST /api/webhooks/recall signature gate", () => {
       userId: "u_1",
       title: "Sync",
     });
+    mocks.fetch.mockResolvedValueOnce(new Response("Alex: Let's meet on Thursday."));
+    mocks.analyze.mockResolvedValueOnce({ executiveSummary: "Follow-up agreed" });
+    mocks.callCreate.mockResolvedValueOnce({ id: "call_1" });
     const res = await RecallPOST(recallPost(raw, sign(raw, "test-recall-secret")));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ received: true });
+    expect(await res.json()).toMatchObject({
+      received: true,
+      imported: true,
+      callId: "call_1",
+      analysisAvailable: true,
+    });
+    expect(mocks.callCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ transcript: "Alex: Let's meet on Thursday.", source: "recall" }),
+    }));
     expect(mocks.botUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: "done" }) }),
     );

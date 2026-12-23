@@ -61,12 +61,8 @@ export default function BillingPage() {
       const res = await fetch("/api/billing/cancel", { method: "POST" });
       const data = await res.json();
       if (res.ok) {
-        toast.success("Subscription cancelled.");
-        setCurrentPlan("free");
-        setSubscriptionStatus("cancelled");
-        setLimit(5);
-        setMinuteLimit(300);
-        setTeamMemberLimit(1);
+        toast.success("Cancellation requested.");
+        setCancellationEffectiveDate(data.effectiveDate ?? null);
         setShowCancelConfirm(false);
       } else {
         toast.error(data.error || "Cancellation failed");
@@ -82,12 +78,7 @@ export default function BillingPage() {
     if (syncing) return;
     setSyncing(true);
     try {
-      const email = user?.primaryEmailAddress?.emailAddress;
-      const res = await fetch("/api/billing/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
+      const res = await fetch("/api/billing/sync", { method: "POST" });
       const data = await res.json();
       if (res.ok && data.synced) {
         toast.success(`Subscription synced: ${data.plan} plan active.`);
@@ -104,7 +95,7 @@ export default function BillingPage() {
     } finally {
       setSyncing(false);
     }
-  }, [syncing, user]);
+  }, [syncing]);
 
   const availablePlans: PlanTier[] = ["free", "pro", "business"];
 
@@ -209,17 +200,29 @@ export default function BillingPage() {
                 ) : plan.price === 0 ? (
                   <button onClick={async () => {
                     if (!user?.id || currentPlan === "free") return;
-                    await fetch("/api/billing", {
+                    if (paddleSubscriptionId) {
+                      await handleCancel();
+                      return;
+                    }
+                    const response = await fetch("/api/billing", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ userId: user.id, plan: "free" }),
+                      body: JSON.stringify({ plan: "free" }),
                     });
-                    window.location.reload();
+                    if (response.ok) window.location.reload();
+                    else toast.error("Downgrade failed");
                   }}
                     disabled={currentPlan === "free"}
                     className="w-full text-center py-3 rounded-full text-xs font-semibold bg-white/10 text-white hover:bg-white/20 border border-white/10 transition disabled:opacity-50">
                     Downgrade
                   </button>
+                ) : paddleSubscriptionId && subscriptionStatus !== "canceled" ? (
+                  <a
+                    href="mailto:hello@usegauge.com?subject=Gauge%20subscription%20change"
+                    className="block w-full text-center py-3 rounded-full text-xs font-semibold bg-white/10 text-white hover:bg-white/20 transition"
+                  >
+                    Contact support to change plan
+                  </a>
                 ) : (
                   <Link
                     href="/pricing"
@@ -233,12 +236,12 @@ export default function BillingPage() {
           })}
         </div>
 
-        {subscriptionStatus === "cancelled" && (
+        {cancellationEffectiveDate && subscriptionStatus !== "canceled" && (
           <div className="mt-6 p-6 rounded-2xl bg-linear-surface border border-amber-500/20">
             <div className="flex items-start gap-3">
               <Info className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
               <div>
-                <h3 className="text-sm font-medium text-amber-400 mb-1">Subscription Cancelled</h3>
+                <h3 className="text-sm font-medium text-amber-400 mb-1">Cancellation Scheduled</h3>
                 <p className="text-xs text-white/40">
                   You have access until{" "}
                   {cancellationEffectiveDate
@@ -255,7 +258,7 @@ export default function BillingPage() {
           </div>
         )}
 
-        {currentPlan !== "free" && subscriptionStatus === "active" && (
+        {currentPlan !== "free" && subscriptionStatus === "active" && !cancellationEffectiveDate && (
           <div className="mt-6 p-6 rounded-2xl bg-linear-surface border border-linear-secondary">
             <div className="flex items-center justify-between">
               <div className="flex items-start gap-3">
@@ -302,7 +305,7 @@ export default function BillingPage() {
           </div>
         )}
 
-        {currentPlan !== "free" && subscriptionStatus === "active" && (
+        {currentPlan !== "free" && subscriptionStatus === "active" && !cancellationEffectiveDate && (
           <div className="mt-6 p-6 rounded-2xl bg-linear-surface border border-red-500/20">
             <div className="flex items-start gap-3 mb-4">
               <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />

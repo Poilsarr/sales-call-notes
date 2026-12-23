@@ -10,6 +10,7 @@ vi.mock("@/lib/prisma", () => ({
     team: { findUnique: vi.fn(), create: vi.fn() },
     call: { findMany: vi.fn(), updateMany: vi.fn() },
     auditLog: { create: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 
@@ -45,6 +46,7 @@ const mockPrisma = prisma as unknown as {
   team: { findUnique: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
   call: { findMany: ReturnType<typeof vi.fn>; updateMany: ReturnType<typeof vi.fn> };
   auditLog: { create: ReturnType<typeof vi.fn> };
+  $transaction: ReturnType<typeof vi.fn>;
 };
 
 function postRequest(body: unknown): Request {
@@ -66,6 +68,17 @@ function deleteRequest(body: unknown): Request {
 beforeEach(() => {
   vi.clearAllMocks();
   mockAuth.mockResolvedValue({ userId: "clerk_1" } as any);
+  mockPrisma.$transaction.mockImplementation(async (fn) => {
+    const inviter = await mockGetUser.mock.results.at(-1)?.value;
+    return fn({
+      ...mockPrisma,
+      user: {
+        ...mockPrisma.user,
+        findUnique: async (query: { where: { id?: string; email?: string } }) =>
+          query.where.id === inviter?.id ? inviter : (mockPrisma.user.findUnique as (q: typeof query) => unknown)(query),
+      },
+    });
+  });
 });
 
 describe("GET /api/team", () => {
@@ -221,6 +234,7 @@ describe("POST /api/team", () => {
     expect(body.teamName).toBe("Alice's Team");
     expect(body.slug).toBe("team-user_1");
 
+    expect(mockPrisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
     expect(mockPrisma.team.create).toHaveBeenCalledWith({
       data: { name: "Alice's Team", slug: "team-user_1", ownerId: "user_1" },
     });
@@ -289,6 +303,7 @@ describe("POST /api/team", () => {
       email: "b@x.com",
       teamId: null,
     } as any);
+    mockPrisma.team.findUnique.mockResolvedValueOnce({ id: "t_1", owner: { plan: "PRO" } });
     mockPrisma.user.count.mockResolvedValueOnce(5);
     const r = await POST(postRequest({ email: "b@x.com" }));
     expect(r.status).toBe(403);
@@ -313,7 +328,7 @@ describe("POST /api/team", () => {
       teamId: null,
     } as any);
     mockPrisma.user.count.mockResolvedValueOnce(3);
-    mockPrisma.team.findUnique.mockResolvedValueOnce({ id: "t_1" } as any);
+    mockPrisma.team.findUnique.mockResolvedValueOnce({ id: "t_1", owner: { plan: "PRO" } });
     mockPrisma.user.update.mockResolvedValueOnce({} as any);
     mockPrisma.call.updateMany.mockResolvedValueOnce({ count: 1 } as any);
     // Refetch after the invite — must include the members select.
