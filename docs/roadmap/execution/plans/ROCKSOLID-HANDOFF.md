@@ -28,6 +28,19 @@ The branch is `main`, with `3f95ee7` as the checked-out commit and the observed 
 - **Independent review**. The judge passed the packaged signed-out Dashboard flow, accepted billing and CRM evidence as mocked checks, and withheld whole-product production signoff. The call-detail legacy route was added in response to review and passed the matcher. The judge also caught the audio result announcing “Analysis Ready” when only a call had been saved and identified the caption retry and retention gaps.
 - **Interrupted work**. The extension worker left edits in `offscreen.js`, `background.js`, and presentation surfaces to carry and respect `analysisAvailable`. Treat those edits as in progress. The archive does not contain them and the follow-up regression pass is outstanding. The caption retry worker was interrupted before a deduplication change landed. The independent verifier was also interrupted. The working tree remains the source of truth for the next session.
 
+## DEPLOYED — 2026-12-23 (release commit `4867d8c`)
+
+Step 1 hotfix is live on production. `4867d8c` was built as a clean release tree (video-pipeline arc excluded; shared files stripped of LinkedIn/X + video models; full hotfix retained).
+
+- **CI/Awaken/React Doctor:** all success for `4867d8c`; Post-deploy smoke workflow success. Vercel prod live at `4867d8c` (~166s after push). Health: `{"ok":true,"service":"gauge","version":"4867d8c","env":"production","db":{"ok":true}}`.
+- **Migration applied:** `20261223120000_caption_session_dedupe` finished; `Call.captionSessionKey` column + unique index exist in prod DB (verified).
+- **Live checks:** smoke 22/22; Playwright 5 passed / 5 skipped (auth creds absent) / 0 failed. Legacy redirects live: `usegauge.vercel.app` `/app/calls/abc123?foo=bar`, `/app/record?liveSessionId=…`, `/sign-in?redirect_url=%2Fapp` → 307 to `www.havegauge.in` with path+query preserved; `/api/health` 200 and `/api/paddle/webhook` 405 with no redirect; canonical `/sign-in` 200 no loop. Prod ZIP endpoints both serve sha256 `3d4661d7…` (602,117 B).
+- **Paddle sandbox webhook updated (API, not in repo):** destination now `https://www.havegauge.in/api/paddle/webhook`; subscribed events = transaction.completed, transaction.payment_failed, subscription.created/updated/activated/canceled/past_due/paused/resumed/trialing, adjustment.created, adjustment.updated (12). NOTE: final webhook code handles refunds via `adjustment.created/updated`, not `transaction.refunded`.
+- **Sandbox orphans remain (pre-fix checkouts with `custom_data.clerkUserId`, not `checkoutId`):** Clerk `user_3DhX…` has 3 active Pro sandbox subs but DB plan FREE; `user_3DyG…` (Business buyer) has no DB user. New webhook treats these as `PADDLE_WEBHOOK_ORPHAN` on replay — sandbox artifacts only; decide cleanup before live switch (DB has one PRO user `cmtvch` from an earlier sandbox sub).
+- **Going live with Paddle (owner step):** in Vercel production set `PADDLE_ENV=live` (or unset for live default), live `PADDLE_API_KEY`, live `NEXT_PUBLIC_PADDLE_CLIENT_KEY`, live `PADDLE_*_PRICE_ID*` (create live products/prices), live `PADDLE_WEBHOOK_SECRET`; in Paddle live dashboard/API create webhook to `https://www.havegauge.in/api/paddle/webhook` subscribed to the 12 events above.
+- **Still owner-side:** Teams/Recall credentials (unconfigured), free-plan quota policy decision, E2E test-account creds for authenticated Playwright (`E2E_TEST_USER_EMAIL/PASSWORD`), local `.env.local` Clerk pk_test/sk_live mismatch (local login won't work; prod does).
+- **Working tree after release:** `main` at `4867d8c`; local workspace keeps only the unrelated video-pipeline arc dirty (41 entries) — unchanged by the release.
+
 ## Continuation checkpoint — 2026-12-23 (Muse swarm session)
 
 Step 1 completed locally; judge verdict: criteria 1–5 PASS, criterion 6 PASS after settling protocol (below). Steps 2–3 remain BLOCKED-ON-OWNER (live credentials). Nothing committed or deployed.
