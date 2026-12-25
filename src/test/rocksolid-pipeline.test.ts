@@ -30,18 +30,23 @@ vi.mock("@/services/ai/analysis", () => ({
     analyze = mocks.analyze;
   },
 }));
-vi.mock("@/lib/prisma", () => ({
-  default: {
-    call: {
-      create: mocks.callCreate,
-      findFirst: mocks.callFindFirst,
-      findUnique: mocks.callFindUnique,
-      update: mocks.callUpdate,
+vi.mock("@/lib/prisma", () => {
+  const call = {
+    aggregate: async () => ({ _sum: { duration: 0 } }),
+    create: mocks.callCreate,
+    findFirst: mocks.callFindFirst,
+    findUnique: mocks.callFindUnique,
+    update: mocks.callUpdate,
+  };
+  return {
+    default: {
+      call,
+      $transaction: (run: (tx: unknown) => unknown) => run({ call }),
+      botSession: { findFirst: mocks.botFindFirst, update: mocks.botUpdate },
+      user: { findUnique: vi.fn() },
     },
-    botSession: { findFirst: mocks.botFindFirst, update: mocks.botUpdate },
-    user: { findUnique: vi.fn() },
-  },
-}));
+  };
+});
 vi.mock("@/lib/meeting-events", () => ({ emitMeetingReady: mocks.emitMeetingReady }));
 
 vi.stubGlobal("fetch", mocks.fetchMock);
@@ -174,6 +179,51 @@ describe("POST /api/transcribe captions path (ROCKSOLID)", () => {
     expect(res.status).toBe(400);
     expect(mocks.callCreate).not.toHaveBeenCalled();
   });
+
+  it("retains speaker labels and creates Speaker rows from consecutive caption runs (R5)", async () => {
+    const res = await TranscribePOST(
+      captionsRequest({
+        transcript: "Rep: hello there\nRep: quick follow up\nProspect: budget approved\nRep: closing ask",
+        source: "extension",
+        sessionId: "ext-speaker-1",
+      }) as never
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.transcript).toBe(
+      "Rep: hello there\nRep: quick follow up\nProspect: budget approved\nRep: closing ask"
+    );
+    const data = mocks.callCreate.mock.calls[0][0].data;
+    expect(data.transcript).toContain("Rep: hello there");
+    expect(data.transcript).toContain("Prospect: budget approved");
+    expect(data.speakers).toBeTruthy();
+    const created = data.speakers.create as Array<{
+      label: string;
+      segments: string;
+      duration: number;
+    }>;
+    expect(created.map((s) => s.label)).toEqual(["Rep", "Prospect"]);
+    // Consecutive lines from the same speaker coalesce; a returning speaker
+    // gets a second segment.
+    expect(JSON.parse(created[0].segments)).toHaveLength(2);
+    expect(JSON.parse(created[0].segments).map((s: { speaker: string }) => s.speaker)).toEqual([
+      "Rep",
+      "Rep",
+    ]);
+    expect(JSON.parse(created[1].segments)).toHaveLength(1);
+    expect(JSON.parse(created[1].segments)[0]).toMatchObject({ speaker: "Prospect" });
+    expect(created[0].duration).toBeGreaterThan(0);
+    expect(created[1].duration).toBeGreaterThan(0);
+  });
+
+  it("writes no Speaker rows for unlabeled captions (R5 unchanged behavior)", async () => {
+    const res = await TranscribePOST(
+      captionsRequest({ transcript: "hi there\nplain notes", source: "extension" }) as never
+    );
+    expect(res.status).toBe(200);
+    const data = mocks.callCreate.mock.calls[0][0].data;
+    expect(data.speakers).toBeUndefined();
+  });
 });
 
 describe("POST /api/webhooks/recall import (ROCKSOLID)", () => {
@@ -197,6 +247,7 @@ describe("POST /api/webhooks/recall import (ROCKSOLID)", () => {
     const data = mocks.callCreate.mock.calls[0][0].data;
     expect(data.source).toBe("recall");
     expect(data.tags).toBe("recall-bot:bs_1");
+    expect(data.recallBotSessionId).toBe("bs_1");
     expect(data.transcript).toContain("budget is approved");
     expect(data.summary).toBe("Summary text");
 
@@ -234,11 +285,11 @@ describe("POST /api/webhooks/recall import (ROCKSOLID)", () => {
     expect(data.transcript).toContain("Budget talk");
   });
 
-  it("fetch failure → bot NOT done (pending + recorded error), no emit, no Call", async () => {
+  it("fetch failure → bot NOT done (pending + recorded error), 503 for Svix retry, no emit, no Call", async () => {
     mocks.fetchMock.mockResolvedValue(new Response("nope", { status: 500 }));
     const raw = JSON.stringify({ event: "bot.done", recallBotId: "rb_1", transcriptUrl: "https://example.com/t.txt" });
     const res = await RecallPOST(recallRequest(raw));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
     const body = await res.json();
     expect(body.imported).toBe(false);
     expect(body.callId).toBeNull();
@@ -250,10 +301,11 @@ describe("POST /api/webhooks/recall import (ROCKSOLID)", () => {
     expect(String(upd.data.error)).toContain("500");
   });
 
-  it("unparseable transcript payload → bot NOT done", async () => {
+  it("unparseable transcript payload → bot NOT done, 503 for retry", async () => {
     mocks.fetchMock.mockResolvedValue(new Response(JSON.stringify({ id: "rb_1", status: "joining" }), { status: 200 }));
     const raw = JSON.stringify({ event: "bot.done", recallBotId: "rb_1", transcriptUrl: "https://example.com/t.json" });
     const res = await RecallPOST(recallRequest(raw));
+    expect(res.status).toBe(503);
     expect((await res.json()).imported).toBe(false);
     const upd = mocks.botUpdate.mock.calls.at(-1)?.[0];
     expect(upd.data.status).not.toBe("done");

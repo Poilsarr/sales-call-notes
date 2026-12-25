@@ -32,7 +32,8 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const daysRaw = searchParams.get('days') || '30';
-    const days = Number.isFinite(Number(daysRaw)) ? Math.max(1, Number(daysRaw)) : 30;
+    const parsedDays = Number(daysRaw);
+    const days = Number.isFinite(parsedDays) ? Math.min(365, Math.max(1, Math.floor(parsedDays))) : 30;
     const scope = searchParams.get('scope') || 'personal';
 
     const since = new Date();
@@ -193,15 +194,34 @@ export async function POST(req: Request) {
     const { userId } = await auth();
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const { transcript, speakers, callId } = await req.json();
-    if (!transcript) {
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
+    const { transcript, speakers, callId } = body as {
+      transcript?: unknown;
+      speakers?: unknown;
+      callId?: unknown;
+    };
+    if (typeof transcript !== 'string' || !transcript.trim()) {
       return NextResponse.json({ error: 'transcript required' }, { status: 400 });
+    }
+    if (transcript.length > 200_000) {
+      return NextResponse.json({ error: 'transcript too long (max 200000 chars)' }, { status: 400 });
     }
 
     const analyticsService = new AnalyticsService();
-    const analytics = await analyticsService.analyzeCall(transcript, speakers || []);
+    const analytics = await analyticsService.analyzeCall(
+      transcript,
+      Array.isArray(speakers) ? speakers : [],
+    );
 
-    if (callId) {
+    if (typeof callId === 'string' && callId.trim()) {
       const user = await getUserByClerkId(userId);
 
       const targetCall = await prisma.call.findUnique({

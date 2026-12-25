@@ -131,6 +131,32 @@ describe('TeamPage (/team)', () => {
     });
   });
 
+  it('team OWNER (not call owner path) sees the invite form like an ADMIN (Q5)', async () => {
+    mockClerk({ email: 'alice@x.com' });
+
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        members: [
+          { id: 'u1', name: 'Alice', email: 'alice@x.com', teamRole: 'OWNER', avatar: null },
+          { id: 'u2', name: 'Bob', email: 'bob@x.com', teamRole: 'MEMBER', avatar: null },
+        ],
+        teamName: "Alice's Team",
+        slug: 'team-1',
+        sharedCalls: [],
+        teamAnalytics: EMPTY_TEAM_ANALYTICS,
+      }),
+    } as Response);
+
+    const { default: TeamPage } = await import('./page');
+    render(<TeamPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Invite member')).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('colleague@company.com')).toBeInTheDocument();
+    });
+  });
+
   it('non-admin member does NOT see the invite form', async () => {
     mockClerk({ email: 'bob@x.com' });
 

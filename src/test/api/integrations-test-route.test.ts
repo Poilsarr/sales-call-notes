@@ -113,14 +113,87 @@ describe("GET /api/integrations/[id]/test", () => {
     expect(res.status).toBe(404);
   });
 
-  it("returns not_supported for teams without calling any provider API", async () => {
-    mockFindUnique.mockResolvedValue(integration({ provider: "teams" }));
+  it("checks teams via Microsoft Graph /me and reports healthy", async () => {
+    mockFindUnique.mockResolvedValue(integration({ provider: "teams", config: JSON.stringify({ accessToken: "teams-token" }) }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ id: "user-graph-id" }),
+    } as Response);
     const res = await GET(mockNextRequest("http://localhost/api/integrations/int-1/test"), {
       params: Promise.resolve({ id: "int-1" }),
     });
     const body = await res.json();
     expect(res.status).toBe(200);
-    expect(body.status).toBe("not_supported");
+    expect(body.status).toBe("healthy");
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "https://graph.microsoft.com/v1.0/me",
+      expect.objectContaining({ headers: { Authorization: "Bearer teams-token" } }),
+    );
+    expect(mockUpdate).toHaveBeenCalled();
+    expect(mockRefreshIntegrationToken).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it("marks teams needs_reconnect on Graph 401 and retries with the refreshed token", async () => {
+    mockFindUnique.mockResolvedValue(integration({ provider: "teams", config: JSON.stringify({ accessToken: "old-teams-token", refreshToken: "rt" }) }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ error: { code: "InvalidAuthenticationToken", message: "Access token has expired." } }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ id: "user-graph-id" }),
+      } as Response);
+    mockRefreshIntegrationToken.mockResolvedValue("fresh-teams-token");
+    const res = await GET(mockNextRequest("http://localhost/api/integrations/int-1/test"), {
+      params: Promise.resolve({ id: "int-1" }),
+    });
+    const body = await res.json();
+    expect(body.status).toBe("healthy");
+    expect(mockRefreshIntegrationToken).toHaveBeenCalledWith("team-1", "teams");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1][1]).toMatchObject({
+      headers: { Authorization: "Bearer fresh-teams-token" },
+    });
+    fetchSpy.mockRestore();
+  });
+
+  it("returns needs_reconnect for teams when the Graph 401 refresh fails", async () => {
+    mockFindUnique.mockResolvedValue(integration({ provider: "teams" }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: () => Promise.resolve({ error: { message: "InvalidAuthenticationToken" } }),
+    } as Response);
+    mockRefreshIntegrationToken.mockResolvedValue(null);
+    const res = await GET(mockNextRequest("http://localhost/api/integrations/int-1/test"), {
+      params: Promise.resolve({ id: "int-1" }),
+    });
+    const body = await res.json();
+    expect(body.status).toBe("needs_reconnect");
+    expect(body.error).toBe("Token expired, re-authentication required");
+    fetchSpy.mockRestore();
+  });
+
+  it("surfaces the Graph error message for non-401 teams failures", async () => {
+    mockFindUnique.mockResolvedValue(integration({ provider: "teams" }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: () => Promise.resolve({ error: { message: "Graph exploded" } }),
+    } as Response);
+    const res = await GET(mockNextRequest("http://localhost/api/integrations/int-1/test"), {
+      params: Promise.resolve({ id: "int-1" }),
+    });
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.status).toBe("error");
+    expect(body.error).toBe("Graph exploded");
+    fetchSpy.mockRestore();
   });
 
   it("returns 400 for an unknown provider and never calls Slack", async () => {

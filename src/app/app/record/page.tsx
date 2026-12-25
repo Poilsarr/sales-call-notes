@@ -57,8 +57,7 @@ function RecordContent() {
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const extensionSessionId = searchParams.get('liveSessionId');
-  const extensionSource = searchParams.get('source') === 'extension';
+  const extensionSessionId = searchParams.get('source') === 'extension' ? searchParams.get('liveSessionId') : null;
   const activeSessionId = extensionSessionId || liveSessionId;
   const livePanelActive = isRecording || Boolean(extensionSessionId);
 
@@ -525,14 +524,11 @@ function RecordContent() {
         </div>
 
         <div className="space-y-4">
-          {extensionSource && extensionSessionId ? (
-            <div className="doppel-outer-dark">
-              <div className="doppel-inner-dark p-4 text-sm text-zinc-300">
-                Viewing a live Google Meet stream from the Chrome extension.
-              </div>
-            </div>
-          ) : null}
-          <LiveTranscriptionPanel active={livePanelActive} sessionId={activeSessionId} />
+          <LiveTranscriptionPanel
+            active={livePanelActive}
+            sessionId={activeSessionId}
+            extensionSource={Boolean(extensionSessionId)}
+          />
         </div>
       </div>
     </div>

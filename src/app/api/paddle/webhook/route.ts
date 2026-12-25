@@ -4,10 +4,9 @@ import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getPaddleClient } from "@/lib/paddle";
 import { getSecret } from "@/lib/secrets";
-import { PLANS } from "@/lib/plans";
 import { captureApiError } from "@/lib/sentry";
-
-const subscriptionAuditAction = "PADDLE_SUBSCRIPTION_STATE";
+import { applySubscriptionState, resolveSubscriptionPlan } from "@/lib/billing-state";
+import { withSerializableRetry } from "@/lib/prisma-retry";
 
 export async function POST(req: NextRequest) {
   try {
@@ -30,7 +29,7 @@ export async function POST(req: NextRequest) {
       throw new Error("Paddle webhook is missing its event ID or timestamp");
     }
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await withSerializableRetry(() => prisma.$transaction(async (tx) => {
       // This receipt commits with the entitlement and API-key changes. A
       // failed delivery rolls it all back and Paddle can retry the same ID.
       const receipt = await tx.paddleEvent.createMany({
@@ -81,7 +80,7 @@ export async function POST(req: NextRequest) {
           const differentSubscription = user.paddleSubscriptionId && !sameSubscription;
           const status = data.status === "trialing" ? "active" : data.status;
           if (differentSubscription &&
-              (status !== "active" || !["canceled", "refunded"].includes(user.subscriptionStatus ?? ""))) {
+              (status !== "active" || !["canceled", "refunded", "paused"].includes(user.subscriptionStatus ?? ""))) {
             return { received: true, ignored: true };
           }
           if (sameSubscription && (
@@ -92,10 +91,7 @@ export async function POST(req: NextRequest) {
             return { received: true, ignored: true };
           }
 
-          const mappedPlans = Object.values(PLANS).filter(({ paddlePriceId, paddlePriceIdAnnual }) =>
-            priceIds.some((id) => id === paddlePriceId || id === paddlePriceIdAnnual)
-          );
-          const mappedPlan = mappedPlans.length === 1 ? mappedPlans[0].tier.toUpperCase() : null;
+          const mappedPlan = resolveSubscriptionPlan(priceIds);
           if (status === "active" && !mappedPlan) {
             throw new Error(`Paddle subscription ${data.id} does not map to a single Gauge plan`);
           }
@@ -149,73 +145,42 @@ export async function POST(req: NextRequest) {
           }
           break;
         }
+
+        case EventName.TransactionPaymentFailed: {
+          const { data } = event;
+          const customerId = data.customerId ?? null;
+          const user = customerId
+            ? await tx.user.findUnique({ where: { paddleCustomerId: customerId }, select: { id: true } })
+            : null;
+          // Payment failure is informational: Paddle owns dunning/past_due
+          // transitions via subscription.past_due. Record the event for audit
+          // only — never change plan or entitlement here.
+          await tx.auditLog.create({
+            data: {
+              userId: user?.id ?? null,
+              action: "PADDLE_PAYMENT_FAILED",
+              entityId: data.id,
+              entityType: "Transaction",
+              metadata: {
+                eventId: event.eventId,
+                eventType: event.eventType,
+                occurredAt: occurredAt.toISOString(),
+                customerId,
+                subscriptionId: data.subscriptionId ?? null,
+                status: data.status,
+              },
+            },
+          });
+          break;
+        }
       }
 
       return { received: true };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
 
     return NextResponse.json(result);
   } catch (error) {
     captureApiError("/api/paddle/webhook", error, { method: "POST" });
     return NextResponse.json({ received: false, error: "Webhook processing failed" }, { status: 500 });
   }
-}
-
-async function applySubscriptionState(tx: Prisma.TransactionClient, change: {
-  userId: string;
-  eventId: string;
-  eventType: string;
-  occurredAt: Date;
-  subscriptionId: string;
-  customerId: string;
-  plan: string;
-  subscriptionPlan: string | null;
-  status: string;
-  cancellationEffectiveDate: Date | null;
-}) {
-  const lastChange = await tx.auditLog.findFirst({
-    where: { userId: change.userId, action: subscriptionAuditAction },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { metadata: true },
-  });
-  const metadata = lastChange?.metadata;
-  if (metadata && typeof metadata === "object" && !Array.isArray(metadata) &&
-      typeof metadata.occurredAt === "string" && new Date(metadata.occurredAt) > change.occurredAt) {
-    return false;
-  }
-
-  await tx.user.update({
-    where: { id: change.userId },
-    data: {
-      paddleCustomerId: change.customerId,
-      paddleSubscriptionId: change.subscriptionId,
-      plan: change.plan,
-      subscriptionPlan: change.subscriptionPlan,
-      subscriptionStatus: change.status,
-      cancellationEffectiveDate: change.cancellationEffectiveDate,
-      credits: change.plan === "FREE" ? 5 : 999,
-    },
-  });
-  if (change.plan === "FREE") {
-    await tx.apiKey.updateMany({
-      where: { userId: change.userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-  }
-  await tx.auditLog.create({
-    data: {
-      userId: change.userId,
-      action: subscriptionAuditAction,
-      entityId: change.subscriptionId,
-      entityType: "Subscription",
-      metadata: {
-        eventId: change.eventId,
-        eventType: change.eventType,
-        occurredAt: change.occurredAt.toISOString(),
-        plan: change.plan,
-        status: change.status,
-      },
-    },
-  });
-  return true;
 }

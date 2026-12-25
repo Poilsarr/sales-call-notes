@@ -5,18 +5,41 @@ import { decryptConfig, encryptConfig } from "@/lib/integrations/config-crypto";
 type IntegrationConfig = {
   accessToken?: string;
   refreshToken?: string;
-  expiresAt?: string;
+  expiresAt?: string | null;
   instanceUrl?: string | null;
   planId?: string;
   scope?: string;
   tokenType?: string;
 };
 
-export async function refreshIntegrationToken(teamId: string, provider: string): Promise<string | null> {
-  return (await getIntegrationAccess(teamId, provider))?.accessToken ?? null;
+type IntegrationAccess = IntegrationConfig & { accessToken: string };
+
+export type IntegrationAccessOptions = {
+  // Force a refresh even when the stored token still looks unexpired
+  // (used after a provider 401). When `staleAccessToken` is supplied and the
+  // stored token has already rotated past it, the stored token is returned
+  // without hitting the token endpoint again.
+  forceRefresh?: boolean;
+  staleAccessToken?: string;
+};
+
+// Coalesces concurrent refreshes per integration so a single-use refresh
+// token is never spent twice (e.g. parallel workers / retried requests).
+const inFlightRefreshes = new Map<string, Promise<IntegrationAccess | null>>();
+
+export async function refreshIntegrationToken(
+  teamId: string,
+  provider: string,
+  options?: IntegrationAccessOptions,
+): Promise<string | null> {
+  return (await getIntegrationAccess(teamId, provider, options))?.accessToken ?? null;
 }
 
-export async function getIntegrationAccess(teamId: string, provider: string) {
+export async function getIntegrationAccess(
+  teamId: string,
+  provider: string,
+  options: IntegrationAccessOptions = {},
+): Promise<IntegrationAccess | null> {
   const integration = await prisma.integration.findFirst({
     where: { teamId, provider, enabled: true },
   });
@@ -38,41 +61,69 @@ export async function getIntegrationAccess(teamId: string, provider: string) {
 
   if (!config || typeof config !== "object") return null;
 
-  const expiresAt = config.expiresAt ? Date.parse(config.expiresAt) : NaN;
-  const refreshUnknownExpiry = (provider === "salesforce" || provider === "teams") && config.refreshToken;
-  if (expiresAt > Date.now() || (!config.expiresAt && !refreshUnknownExpiry)) {
-    return config.accessToken ? { ...config, accessToken: config.accessToken } : null;
+  const storedAccessToken = config.accessToken;
+
+  if (options.forceRefresh) {
+    if (
+      options.staleAccessToken &&
+      storedAccessToken &&
+      storedAccessToken !== options.staleAccessToken
+    ) {
+      return { ...config, accessToken: storedAccessToken };
+    }
+  } else {
+    const expiresAt = config.expiresAt ? Date.parse(config.expiresAt) : NaN;
+    const refreshUnknownExpiry = (provider === "salesforce" || provider === "teams") && config.refreshToken;
+    if (expiresAt > Date.now() || (!config.expiresAt && !refreshUnknownExpiry)) {
+      return storedAccessToken ? { ...config, accessToken: storedAccessToken } : null;
+    }
   }
 
-  if (!config.refreshToken) return null;
+  const refreshToken = config.refreshToken;
+  if (!refreshToken) return null;
 
-  let updated: { accessToken: string; refreshToken: string; expiresAt: string | null; instanceUrl?: string | null } | null = null;
+  const key = `${teamId}:${provider}`;
+  const inFlight = inFlightRefreshes.get(key);
+  if (inFlight) return inFlight;
 
-  if (provider === "hubspot") {
-    updated = await refreshHubSpotToken(config.refreshToken);
-  } else if (provider === "salesforce") {
-    updated = await refreshSalesforceToken(config.refreshToken, config.instanceUrl ?? undefined);
-  } else if (provider === "google_calendar") {
-    updated = await refreshGoogleToken(config.refreshToken);
-  } else if (provider === "teams") {
-    updated = await refreshTeamsToken(config.refreshToken);
+  const refreshPromise = (async (): Promise<IntegrationAccess | null> => {
+    let updated: { accessToken: string; refreshToken: string; expiresAt: string | null; instanceUrl?: string | null } | null = null;
+
+    if (provider === "hubspot") {
+      updated = await refreshHubSpotToken(refreshToken);
+    } else if (provider === "salesforce") {
+      updated = await refreshSalesforceToken(refreshToken, config.instanceUrl ?? undefined);
+    } else if (provider === "google_calendar") {
+      updated = await refreshGoogleToken(refreshToken);
+    } else if (provider === "teams") {
+      updated = await refreshTeamsToken(refreshToken);
+    }
+
+    if (!updated?.accessToken) return null;
+
+    const nextConfig = { ...config, ...updated, accessToken: updated.accessToken };
+
+    await prisma.integration.update({
+      where: { id: integration.id },
+      data: {
+        // Re-encrypt on refresh: this doubles as the lazy migration that
+        // upgrades a legacy plaintext row to the `v1:` envelope.
+        config: encryptConfig(JSON.stringify(nextConfig)),
+        syncedAt: new Date(),
+      },
+    });
+
+    return nextConfig;
+  })();
+
+  inFlightRefreshes.set(key, refreshPromise);
+  try {
+    return await refreshPromise;
+  } finally {
+    if (inFlightRefreshes.get(key) === refreshPromise) {
+      inFlightRefreshes.delete(key);
+    }
   }
-
-  if (!updated?.accessToken) return null;
-
-  const nextConfig = { ...config, ...updated, accessToken: updated.accessToken };
-
-  await prisma.integration.update({
-    where: { id: integration.id },
-    data: {
-      // Re-encrypt on refresh: this doubles as the lazy migration that
-      // upgrades a legacy plaintext row to the `v1:` envelope.
-      config: encryptConfig(JSON.stringify(nextConfig)),
-      syncedAt: new Date(),
-    },
-  });
-
-  return nextConfig;
 }
 
 async function refreshHubSpotToken(refreshToken: string) {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { WebhookService } from "@/services/webhooks";
+import { isSafeWebhookUrl } from "@/lib/webhook-url";
 import { auth } from "@clerk/nextjs/server";
 import { getUserByClerkId } from "@/lib/get-user";
 import { getPlan, hasFeature } from "@/lib/plans";
@@ -52,8 +53,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "url required" }, { status: 400 });
     }
 
-    if (!url.startsWith("https://")) {
-      return NextResponse.json({ error: "Webhook URL must start with https://" }, { status: 400 });
+    if (!isSafeWebhookUrl(url)) {
+      return NextResponse.json(
+        { error: "Webhook URL must be a public https:// endpoint" },
+        { status: 400 },
+      );
     }
 
     let events: WebhookEvent[] = DEFAULT_EVENTS;

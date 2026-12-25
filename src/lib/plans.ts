@@ -82,9 +82,17 @@ export interface PlanConfig {
   paddlePriceId?: string;
   paddlePriceIdAnnual?: string;
   features: Partial<Record<FeatureId, boolean | number>>;
+  // D-QUOTA B (rolling visible retention): uploadLimit is the number of
+  // most-recent calls KEPT VISIBLE, not a monthly creation cap. Creation is
+  // never hard-blocked for count; the oldest overflow is archived
+  // (archived=true, restorable, never deleted) by enforceCallRetention.
+  // There is no monthly call-count reset — archived calls stay archived
+  // until an upgrade un-archives them or the owner restores one manually.
   uploadLimit: number | "unlimited";
+  // Minutes remain a true monthly meter (calendar month): enforced
+  // pre-transcription on analyze/captions, counted (not blocked) on Recall.
   minuteLimit: number | "unlimited";
-  callDurationLimit: number; // minutes
+  callDurationLimit: number; // minutes, per call
   teamMemberLimit: number | "unlimited";
   fileImportLimit: number | "unlimited";
 }
@@ -257,7 +265,7 @@ export const PLANS: Record<PlanTier, PlanConfig> = {
 };
 
 export function getPlan(tier: PlanTier | string): PlanConfig {
-  const key = tier.toLowerCase();
+  const key = typeof tier === "string" ? tier.toLowerCase() : "";
   return Object.hasOwn(PLANS, key) ? PLANS[key as PlanTier] : PLANS.free;
 }
 

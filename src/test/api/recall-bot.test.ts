@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   botFindMany: vi.fn(),
   botFindFirst: vi.fn(),
   callCreate: vi.fn(),
+  callFindFirst: vi.fn(),
+  callFindUnique: vi.fn(),
+  callUpdate: vi.fn(),
   analyze: vi.fn(),
   emitMeetingReady: vi.fn(),
   fetch: vi.fn(),
@@ -24,7 +27,12 @@ vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: mocks.checkRateLimit }));
 vi.mock("@/lib/prisma", () => ({
   default: {
     user: { findUnique: mocks.userFindUnique },
-    call: { create: mocks.callCreate },
+    call: {
+      create: mocks.callCreate,
+      findFirst: mocks.callFindFirst,
+      findUnique: mocks.callFindUnique,
+      update: mocks.callUpdate,
+    },
     botSession: {
       create: mocks.botCreate,
       update: mocks.botUpdate,
@@ -96,6 +104,12 @@ beforeEach(() => {
   }));
   mocks.botFindMany.mockResolvedValue([]);
   mocks.botFindFirst.mockResolvedValue(null);
+  mocks.callFindFirst.mockResolvedValue(null);
+  mocks.callFindUnique.mockResolvedValue(null);
+  mocks.callUpdate.mockImplementation(async (args: { where: { id: string }; data: Record<string, unknown> }) => ({
+    id: args.where.id,
+    ...args.data,
+  }));
   mocks.emitMeetingReady.mockResolvedValue({ enqueued: 0 });
   mocks.fetch.mockResolvedValue(new Response(JSON.stringify({ id: "rb_1", status: "joining" }), { status: 200 }));
 });
@@ -145,6 +159,25 @@ describe("POST /api/v1/bots manual mode without RECALL_API_KEY", () => {
     expect(mocks.botUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: "pending_manual" }) }),
     );
+  });
+});
+
+describe("POST /api/v1/bots Recall dispatch recording config (R4)", () => {
+  it("requests a transcript artifact in recording_config", async () => {
+    process.env.RECALL_API_KEY = "recall-test-key";
+    apiKeyOk();
+    mocks.fetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: "rb_1", status: "joining" }), { status: 200 }),
+    );
+    const res = await BotsPOST(botsPost({ meetingUrl: ZOOM, title: "Sync" }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).status).toBe("joining");
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mocks.fetch.mock.calls[0];
+    expect(url).toBe("https://api.recall.ai/api/v1/bot");
+    const sent = JSON.parse(String((init as RequestInit).body));
+    expect(sent.meeting_url).toBe(ZOOM);
+    expect(sent.recording_config.transcript.provider).toHaveProperty("recallai_streaming");
   });
 });
 

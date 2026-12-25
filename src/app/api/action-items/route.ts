@@ -23,7 +23,10 @@ export async function GET() {
       where: user.teamId
         ? {
             call: {
-              teamId: user.teamId,
+              OR: [
+                { userId: user.id },
+                { teamId: user.teamId, sharedWithTeam: true },
+              ],
             },
           }
         : {
@@ -51,7 +54,12 @@ export async function POST(req: Request) {
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const user = await getUserByClerkId(userId);
-    const body = await req.json();
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
 
     const parsed = createActionItemSchema.safeParse(body);
     if (!parsed.success) {
@@ -63,7 +71,21 @@ export async function POST(req: Request) {
 
     const { task, owner, due, timestamp, callId } = parsed.data;
 
-    let targetCallId = callId || (await getDefaultCall(user.id));
+    let targetCallId = callId;
+    if (!targetCallId) {
+      const defaultCall = await prisma.call.findFirst({
+        where: { userId: user.id },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
+      if (!defaultCall) {
+        return NextResponse.json(
+          { error: 'No calls found. Create a call first.' },
+          { status: 400 },
+        );
+      }
+      targetCallId = defaultCall.id;
+    }
 
     if (callId) {
       const targetCall = await prisma.call.findUnique({
@@ -94,16 +116,4 @@ export async function POST(req: Request) {
     console.error('Action items POST error:', error);
     return NextResponse.json({ error: 'Failed to create action item' }, { status: 500 });
   }
-}
-
-async function getDefaultCall(userId: string): Promise<string> {
-  const call = await prisma.call.findFirst({
-    where: { userId },
-    orderBy: { createdAt: 'desc' },
-    select: { id: true },
-  });
-  if (!call) {
-    throw new Error('No calls found. Create a call first.');
-  }
-  return call.id;
 }

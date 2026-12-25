@@ -1,7 +1,9 @@
 import { headers } from "next/headers";
+import { auth } from "@clerk/nextjs/server";
 import PricingClient from "@/components/pricing-client";
 import { buildTiers } from "@/lib/pricing-tiers";
 import { assertPriceIdsConfigured } from "@/lib/plans";
+import { syncUserFromClerk } from "@/lib/sync-user";
 import Nav from "@/components/nav";
 
 export const metadata = {
@@ -24,6 +26,13 @@ export const metadata = {
  * page must not render a second one.
  */
 export default async function PricingPage() {
+  const { userId } = await auth();
+  if (userId) {
+    await syncUserFromClerk(userId, { entryPath: "/pricing", source: "pricing_ssr" }).catch(
+      () => {},
+    );
+  }
+
   const hdrs = await headers();
   const country = hdrs.get("x-vercel-ip-country") || null;
   // Normalize: Vercel uses "XX" for unknown/Tor; only forward real codes.

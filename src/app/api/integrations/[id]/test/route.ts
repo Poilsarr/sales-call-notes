@@ -8,7 +8,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { refreshIntegrationToken } from "@/lib/integrations/token-refresh";
 import { decryptConfig } from "@/lib/integrations/config-crypto";
 
-type HealthStatus = "healthy" | "needs_reconnect" | "error" | "not_supported";
+type HealthStatus = "healthy" | "needs_reconnect" | "error";
 
 async function checkHubSpot(accessToken: string): Promise<{ status: HealthStatus; error?: string }> {
   const res = await fetch("https://api.hubapi.com/crm/v3/objects/contacts?limit=1", {
@@ -59,6 +59,18 @@ async function checkGoogleCalendar(accessToken: string): Promise<{ status: Healt
   return { status: "error", error: body.error_description || body.error || `HTTP ${res.status}` };
 }
 
+async function checkTeams(accessToken: string): Promise<{ status: HealthStatus; error?: string }> {
+  const res = await fetch("https://graph.microsoft.com/v1.0/me", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (res.ok) return { status: "healthy" };
+  if (res.status === 401) return { status: "needs_reconnect" };
+
+  const body = await res.json().catch(() => ({}));
+  return { status: "error", error: body?.error?.message || body?.message || `HTTP ${res.status}` };
+}
+
 function checkForProvider(provider: string, accessToken: string, config: Record<string, any>): Promise<{ status: HealthStatus; error?: string }> {
   switch (provider) {
     case "hubspot":
@@ -69,8 +81,10 @@ function checkForProvider(provider: string, accessToken: string, config: Record<
       return checkSlack(accessToken);
     case "google_calendar":
       return checkGoogleCalendar(accessToken);
+    case "teams":
+      return checkTeams(accessToken);
     default:
-      return Promise.resolve({ status: "not_supported" as HealthStatus });
+      return Promise.resolve({ status: "error" as HealthStatus, error: "Unsupported provider" });
   }
 }
 
@@ -108,16 +122,7 @@ export async function GET(
       return NextResponse.json({ error: "Integration not found" }, { status: 404 });
     }
 
-    if (integration.provider === "teams") {
-      return NextResponse.json({
-        id: integration.id,
-        provider: integration.provider,
-        status: "not_supported",
-        checkedAt: new Date().toISOString(),
-      });
-    }
-
-    if (!["hubspot", "salesforce", "slack", "google_calendar"].includes(integration.provider)) {
+    if (!["hubspot", "salesforce", "slack", "google_calendar", "teams"].includes(integration.provider)) {
       return NextResponse.json(
         { error: "Unknown provider" },
         { status: 400 },

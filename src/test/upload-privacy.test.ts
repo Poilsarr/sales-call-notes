@@ -89,21 +89,26 @@ vi.mock("@/lib/sentry", () => ({
   captureApiError: mockCaptureApiError,
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  default: {
-    call: {
-      create: mockPrismaCallCreate,
-      update: mockPrismaCallUpdate,
-      findMany: mockPrismaCallFindMany,
-      count: mockPrismaCallCount,
+vi.mock("@/lib/prisma", () => {
+  const call = {
+    aggregate: async () => ({ _sum: { duration: 0 } }),
+    create: mockPrismaCallCreate,
+    update: mockPrismaCallUpdate,
+    findMany: mockPrismaCallFindMany,
+    count: mockPrismaCallCount,
+  };
+  return {
+    default: {
+      call,
+      $transaction: (run: (tx: unknown) => unknown) => run({ call }),
+      callInsight: { upsert: mockPrismaCallInsightUpsert },
+      knowledgeEntity: { upsert: mockPrismaKnowledgeEntityUpsert, findUnique: vi.fn() },
+      knowledgeRelation: { create: vi.fn() },
+      integration: { findMany: vi.fn().mockResolvedValue([]) },
+      user: { update: vi.fn() },
     },
-    callInsight: { upsert: mockPrismaCallInsightUpsert },
-    knowledgeEntity: { upsert: mockPrismaKnowledgeEntityUpsert, findUnique: vi.fn() },
-    knowledgeRelation: { create: vi.fn() },
-    integration: { findMany: vi.fn().mockResolvedValue([]) },
-    user: { update: vi.fn() },
-  },
-}));
+  };
+});
 
 vi.mock("@/lib/cache", () => ({
   cacheGet: mockCacheGet,
@@ -187,7 +192,8 @@ vi.mock("@/services/validation/file-validation", () => {
   return { FileValidationService: MockValidation };
 });
 
-vi.mock("@/services/call-retention", () => ({
+vi.mock("@/services/call-retention", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/services/call-retention")>(),
   enforceCallRetention: mockEnforceRetention,
 }));
 
@@ -227,7 +233,7 @@ vi.mock("@vercel/blob", () => ({ put: mockBlobPut, del: mockBlobDel }));
 import { POST as AnalyzePOST } from "@/app/api/analyze/route";
 import { GET as CallsGET } from "@/app/api/calls/route";
 
-const BLOB_URL = "https://acme123.private.blob.vercel-storage.com/audio.wav";
+const BLOB_URL = "https://acme123.private.blob.vercel-storage.com/uploads/user-1/audio.wav";
 
 const TRANSCRIPTION = {
   text: "hello world",

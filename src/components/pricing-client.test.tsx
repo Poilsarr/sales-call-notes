@@ -134,7 +134,7 @@ describe('PricingClient openCheckout auth gate', () => {
     const button = await waitFor(() => proCardCheckoutButton());
     fireEvent.click(button);
 
-    expect(window.location.href).toBe('/sign-up?redirect=/pricing');
+    expect(window.location.href).toBe('/sign-up?redirect_url=/pricing');
     expect(vi.mocked(initializePaddle)).not.toHaveBeenCalled();
   });
 

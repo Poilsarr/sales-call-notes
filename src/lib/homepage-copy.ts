@@ -59,7 +59,7 @@ export const HOMEPAGE_COPY = {
   ctas: {
     primary: "Start free",
     secondary: "Watch demo (0:25)",
-    secondaryHref: "#demo",
+    secondaryHref: "/demo",
     tertiary: "See pricing →",
     tertiaryHref: "/pricing",
   },

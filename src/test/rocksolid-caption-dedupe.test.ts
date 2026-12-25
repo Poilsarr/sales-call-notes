@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   getByokKeys: vi.fn(),
   analyze: vi.fn(),
   callCreate: vi.fn(),
+  callAggregate: vi.fn(),
   callFindUnique: vi.fn(),
   callFindFirst: vi.fn(),
   callUpdate: vi.fn(),
@@ -25,16 +26,21 @@ vi.mock("@/services/ai/analysis", () => ({
     analyze = mocks.analyze;
   },
 }));
-vi.mock("@/lib/prisma", () => ({
-  default: {
-    call: {
-      create: mocks.callCreate,
-      findUnique: mocks.callFindUnique,
-      findFirst: mocks.callFindFirst,
-      update: mocks.callUpdate,
+vi.mock("@/lib/prisma", () => {
+  const call = {
+    aggregate: mocks.callAggregate,
+    create: mocks.callCreate,
+    findUnique: mocks.callFindUnique,
+    findFirst: mocks.callFindFirst,
+    update: mocks.callUpdate,
+  };
+  return {
+    default: {
+      call,
+      $transaction: (run: (tx: unknown) => unknown) => run({ call }),
     },
-  },
-}));
+  };
+});
 
 import { POST as TranscribePOST } from "@/app/api/transcribe/route";
 
@@ -63,6 +69,7 @@ function userFor(id: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.callAggregate.mockReset().mockResolvedValue({ _sum: { duration: 0 } });
   mocks.resolveUser.mockResolvedValue(userFor("u_1"));
   mocks.getByokKeys.mockResolvedValue({});
   mocks.analyze.mockResolvedValue(ANALYSIS);
@@ -171,6 +178,29 @@ describe("POST /api/transcribe captions dedupe (ROCKSOLID 1.2)", () => {
     );
     expect(res.status).toBe(200);
     expect((await res.json()).callId).toBe("winner_msg");
+  });
+
+  it("returns the winning caption call even when it consumed the last minute quota", async () => {
+    mocks.callFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: "winner_at_limit",
+      transcript: "Rep: racing attempt",
+      source: "extension",
+      title: null,
+      summary: "Saved",
+    });
+    mocks.callAggregate
+      .mockResolvedValueOnce({ _sum: { duration: 1200 * 60 - 1 } })
+      .mockResolvedValueOnce({ _sum: { duration: 1200 * 60 } });
+
+    const response = await TranscribePOST(captionsRequest({
+      transcript: "Rep: racing attempt",
+      source: "extension",
+      sessionId: "sess-at-limit",
+    }) as never);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ callId: "winner_at_limit" });
+    expect(mocks.callCreate).not.toHaveBeenCalled();
   });
 
   it("(c) two users same sessionId → different keys, both create", async () => {

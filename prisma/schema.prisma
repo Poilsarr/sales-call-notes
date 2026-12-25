@@ -99,6 +99,7 @@ model Call {
   source             String              @default("upload")
   tags               String?
   captionSessionKey  String?             @unique
+  recallBotSessionId String?             @unique
   embedding          Float[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt

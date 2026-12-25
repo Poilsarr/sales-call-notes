@@ -37,8 +37,8 @@ export async function POST(req: Request) {
 
     const application = await prisma.partnerApplication.create({
       data: {
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
+        name: name.trim().slice(0, 200),
+        email: email.trim().toLowerCase().slice(0, 254),
         audience,
         reach,
         message: message && typeof message === "string" ? message.trim().slice(0, 2000) : null,
@@ -53,6 +53,8 @@ export async function POST(req: Request) {
       audience: application.audience,
       reach: application.reach,
       message: application.message,
+    }).catch((err) => {
+      console.warn("Partner application alert email failed (non-fatal):", err);
     });
 
     return NextResponse.json({ ok: true, id: application.id }, { status: 201 });

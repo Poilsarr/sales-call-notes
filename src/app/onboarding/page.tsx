@@ -51,6 +51,7 @@ export default function OnboardingPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ hasOnboarded: true }),
+      keepalive: true,
     }).catch(() => {});
 
   const finish = () => {
@@ -73,6 +74,12 @@ export default function OnboardingPage() {
     } else {
       window.location.href = "/app";
     }
+  };
+
+  const recordInBrowser = async () => {
+    localStorage.setItem(STORAGE_KEY, "2");
+    await markOnboarded();
+    window.location.href = "/app/record";
   };
 
   const handleFileSelect = (file: File) => {
@@ -139,6 +146,7 @@ export default function OnboardingPage() {
         }
 
         setProcessingStage("done");
+        void markOnboarded();
         toast.success("Call analyzed successfully");
         setTimeout(() => {
           advance(2);
@@ -167,16 +175,21 @@ export default function OnboardingPage() {
         return d;
       });
 
+      if (!presignedUrl || !blobUrl) {
+        throw new Error("Upload URL was not returned by server");
+      }
+
       const putRes = await fetch(presignedUrl, {
         method: "PUT",
         body: uploadFile,
-        headers: { "Content-Type": uploadContentType },
+        headers: { "Content-Type": uploadContentType || uploadFile.type || "application/octet-stream" },
       });
-      let finalBlobUrl = blobUrl;
-      if (putRes.ok) {
-        const putBody = await putRes.json().catch(() => null);
-        if (putBody?.url) finalBlobUrl = putBody.url;
+      if (!putRes.ok) {
+        throw new Error(`Audio upload failed (${putRes.status})`);
       }
+      let finalBlobUrl = blobUrl;
+      const putBody = await putRes.json().catch(() => null);
+      if (putBody?.url) finalBlobUrl = putBody.url;
 
       setProcessingStage("transcribing");
 
@@ -213,6 +226,7 @@ export default function OnboardingPage() {
       }
 
       setProcessingStage("done");
+      void markOnboarded();
       toast.success("Call analyzed successfully");
       setTimeout(() => {
         advance(2);
@@ -394,12 +408,14 @@ export default function OnboardingPage() {
                 {isProcessing ? "Processing..." : "Upload & Transcribe"}
                 <ArrowRight className="h-4 w-4" />
               </button>
-              <Link
-                href="/app/record"
-                className="inline-flex items-center gap-2 px-5 py-3 border border-linear-secondary bg-white/[0.02] text-zinc-300 hover:text-white hover:border-zinc-700 text-[14px] font-medium rounded-full transition-colors active:scale-[0.98]"
+              <button
+                type="button"
+                onClick={() => void recordInBrowser()}
+                disabled={isProcessing}
+                className="inline-flex items-center gap-2 px-5 py-3 border border-linear-secondary bg-white/[0.02] text-zinc-300 hover:text-white hover:border-zinc-700 text-[14px] font-medium rounded-full transition-colors active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Mic className="h-4 w-4" /> Record in browser
-              </Link>
+              </button>
               <button
                 onClick={() => advance(2)}
                 disabled={isProcessing}

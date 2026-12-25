@@ -117,6 +117,19 @@ describe("POST /api/webhooks validation", () => {
     const res = await WebhookPOST(jsonRequest({ url: "https://example.com/hook" }) as never);
     expect(res.status).toBe(403);
   });
+
+  it("rejects loopback, link-local metadata, and private IP targets with 400 (SSRF)", async () => {
+    for (const badUrl of [
+      "https://127.0.0.1/hook",
+      "https://169.254.169.254/latest/meta-data",
+      "https://localhost/hook",
+      "https://10.0.0.1/hook",
+    ]) {
+      const res = await WebhookPOST(jsonRequest({ url: badUrl }) as never);
+      expect(res.status).toBe(400);
+    }
+    expect(mocks.endpointCreate).not.toHaveBeenCalled();
+  });
 });
 
 describe("GET /api/webhooks redacts secrets", () => {

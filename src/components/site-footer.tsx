@@ -87,6 +87,7 @@ export default function SiteFooter() {
                   <li key={l.href}>
                     <Link
                       href={l.href}
+                      prefetch={false}
                       className="text-[13px] text-white/70 hover:text-white transition-colors duration-200"
                     >
                       {l.label}

@@ -1,7 +1,8 @@
 import { verifyWebhook } from "@clerk/nextjs/webhooks";
 import { NextRequest } from "next/server";
+import { syncUserFromClerk } from "@/lib/sync-user";
+import { purgeUserByClerkId } from "@/lib/purge-user";
 import prisma from "@/lib/prisma";
-import { captureServerEvent } from "@/lib/posthog-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,34 +16,43 @@ export async function POST(req: NextRequest) {
   }
 
   if (evt.type === "user.created" || evt.type === "user.updated") {
-    const { id, email_addresses, first_name, last_name, image_url } = evt.data;
-    const email =
-      email_addresses?.find((entry) => entry.id === evt.data.primary_email_address_id)?.email_address ??
-      email_addresses?.[0]?.email_address;
-
-    if (!email) return new Response("No email", { status: 200 });
-
-    const name = `${first_name ?? ""} ${last_name ?? ""}`.trim() || email.split("@")[0];
-    const user = await prisma.user.upsert({
-      where: { clerkId: id },
-      update: { email, name, avatar: image_url ?? undefined },
-      create: { clerkId: id, email, name, avatar: image_url ?? undefined },
+    const { id, email_addresses, primary_email_address_id, first_name, last_name, username, image_url, external_accounts } = evt.data;
+    const result = await syncUserFromClerk(id, {
+      source: "clerk_webhook",
+      clerkUserSnapshot: {
+        emailAddresses: email_addresses?.map((e) => ({
+          id: e.id,
+          emailAddress: e.email_address,
+          verification: e.verification,
+        })),
+        primaryEmailAddressId: primary_email_address_id,
+        firstName: first_name,
+        lastName: last_name,
+        username,
+        imageUrl: image_url,
+        externalAccounts: external_accounts?.map((a) => ({
+          provider: (a as { provider?: string }).provider ?? null,
+        })),
+      },
     });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: user.id,
-        action: evt.type === "user.created" ? "user.signup" : "user.updated",
-      },
-    }).catch(() => {});
-
-    if (evt.type === "user.created") {
-      await captureServerEvent("signup_completed", id, { plan: "free" });
+    if (evt.type === "user.updated" && !result.created) {
+      await prisma.auditLog
+        .create({
+          data: {
+            userId: result.user.id,
+            action: "user.updated",
+            entityType: "User",
+            entityId: result.user.id,
+            metadata: { provider: result.provider, source: "clerk_webhook" },
+          },
+        })
+        .catch(() => {});
     }
   }
 
-  if (evt.type === "user.deleted") {
-    await prisma.user.delete({ where: { clerkId: evt.data.id } }).catch(() => {});
+  if (evt.type === "user.deleted" && evt.data.id) {
+    await purgeUserByClerkId(evt.data.id).catch(() => {});
   }
 
   return new Response("OK", { status: 200 });

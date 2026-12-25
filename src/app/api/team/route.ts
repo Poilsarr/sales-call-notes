@@ -6,6 +6,7 @@ import { requireRole } from '@/lib/rbac';
 import { logAuditAction } from '@/lib/audit-logger';
 import { getPlan } from '@/lib/plans';
 import { Prisma } from '@prisma/client';
+import { withSerializableRetry } from '@/lib/prisma-retry';
 
 export async function GET() {
   try {
@@ -116,7 +117,8 @@ export async function POST(req: Request) {
       | { ok: true; teamId: string; targetUserId: string }
       | { ok: false; status: 403 | 404 | 409; error: string };
 
-    const outcome = await prisma.$transaction(async (client): Promise<InviteOutcome> => {
+    const outcome = await withSerializableRetry(() =>
+      prisma.$transaction(async (client): Promise<InviteOutcome> => {
       const freshInviter = await client.user.findUnique({ where: { id: inviter.id } });
       if (!freshInviter || freshInviter.teamId !== inviter.teamId || freshInviter.teamRole !== inviter.teamRole) {
         return { ok: false, status: 409, error: 'Team membership changed. Please retry.' };
@@ -186,7 +188,7 @@ export async function POST(req: Request) {
       });
 
       return { ok: true, teamId, targetUserId: targetUser.id };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
 
     if (!outcome.ok) {
       return NextResponse.json({ error: outcome.error }, { status: outcome.status });

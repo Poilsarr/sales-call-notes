@@ -83,6 +83,7 @@ export function PricingTeaser() {
                 </p>
                 {[
                   `${formatMinutes(free.minuteLimit)} monthly transcription minutes`,
+                  `${free.uploadLimit} calls kept (older archived, restorable)`,
                   "0 bots in meetings (browser tab audio)",
                   "Automated MEDDPICC meeting summaries",
                   "Basic integrations (Google Meet, Zoom, Slack)",
@@ -255,6 +256,7 @@ export function PricingTeaser() {
           <div className="shrink-0">
             <Link
               href="/pricing"
+              prefetch={false}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full border border-gray-900 text-gray-900 hover:bg-gray-900 hover:text-white text-[13px] font-semibold transition-all"
             >
               <span>Compare all plans →</span>

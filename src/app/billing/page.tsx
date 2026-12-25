@@ -98,6 +98,9 @@ export default function BillingPage() {
   }, [syncing]);
 
   const availablePlans: PlanTier[] = ["free", "pro", "business"];
+  const subscriptionStatusValue = subscriptionStatus ?? "";
+  const resubscribeStatus = ["canceled", "refunded", "paused"].includes(subscriptionStatusValue);
+  const hasManageableSubscription = Boolean(paddleSubscriptionId) && !resubscribeStatus;
 
   return (
     <AppShell>
@@ -110,7 +113,7 @@ export default function BillingPage() {
             <p className="text-white/40 text-sm mt-1">
               Current plan: <span className="text-linear-indigo font-medium">{currentPlan.charAt(0).toUpperCase() + currentPlan.slice(1)}</span>
               {limit !== "unlimited" && (
-                <span className="text-white/30"> &middot; {usage}/{limit} uploads this month</span>
+                <span className="text-white/30"> &middot; {usage}/{limit} calls kept</span>
               )}
             </p>
           </div>
@@ -131,7 +134,7 @@ export default function BillingPage() {
         {limit !== "unlimited" && (
           <div className="mb-8 p-4 rounded-xl bg-white/5 border border-white/5">
             <div className="flex justify-between text-xs text-white/40 mb-2">
-              <span>Monthly uploads</span>
+              <span>Calls kept</span>
               <span>{usage} / {limit}</span>
             </div>
             <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
@@ -167,9 +170,9 @@ export default function BillingPage() {
                     {plan.price > 0 && <span className="text-sm text-white/40">/mo</span>}
                   </div>
                   {plan.uploadLimit !== "unlimited" ? (
-                    <p className="text-xs text-white/40 mt-1">{plan.uploadLimit} uploads/mo</p>
+                    <p className="text-xs text-white/40 mt-1">{plan.uploadLimit} calls kept (older archived, restorable)</p>
                   ) : (
-                    <p className="text-xs text-green-400/60 mt-1">Unlimited uploads</p>
+                    <p className="text-xs text-green-400/60 mt-1">Unlimited calls kept</p>
                   )}
                 </div>
 
@@ -216,7 +219,7 @@ export default function BillingPage() {
                     className="w-full text-center py-3 rounded-full text-xs font-semibold bg-white/10 text-white hover:bg-white/20 border border-white/10 transition disabled:opacity-50">
                     Downgrade
                   </button>
-                ) : paddleSubscriptionId && subscriptionStatus !== "canceled" ? (
+                ) : hasManageableSubscription ? (
                   <a
                     href="mailto:hello@usegauge.com?subject=Gauge%20subscription%20change"
                     className="block w-full text-center py-3 rounded-full text-xs font-semibold bg-white/10 text-white hover:bg-white/20 transition"
@@ -235,6 +238,38 @@ export default function BillingPage() {
             );
           })}
         </div>
+
+        {["paused", "refunded"].includes(subscriptionStatusValue) && (
+          <div className="mt-6 p-6 rounded-2xl bg-linear-surface border border-linear-secondary">
+            <div className="flex items-start gap-3">
+              <Info className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-sm font-medium mb-1">
+                  {subscriptionStatus === "paused" ? "Subscription paused" : "Subscription refunded"}
+                </h3>
+                <p className="text-xs text-white/40">
+                  {subscriptionStatus === "paused"
+                    ? "Choose a plan above to subscribe again. If the paused subscription is resumed in Paddle, API keys revoked while paused stay revoked — create a new key in Settings after resuming."
+                    : "Choose a plan above to start a new subscription. API keys revoked when the refund was applied stay revoked."}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {subscriptionStatusValue === "past_due" && (
+          <div className="mt-6 p-6 rounded-2xl bg-linear-surface border border-amber-500/20">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-sm font-medium text-amber-400 mb-1">Payment past due</h3>
+                <p className="text-xs text-white/40">
+                  Update your payment method in Paddle (or contact support) to keep your subscription active.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {cancellationEffectiveDate && subscriptionStatus !== "canceled" && (
           <div className="mt-6 p-6 rounded-2xl bg-linear-surface border border-amber-500/20">
@@ -286,8 +321,8 @@ export default function BillingPage() {
               <UsageDisplay
                 used={usage}
                 limit={limit}
-                label="Uploads"
-                unit="uploads"
+                label="Calls kept"
+                unit="calls"
               />
               <UsageDisplay
                 used={minuteUsage}
@@ -377,7 +412,7 @@ export default function BillingPage() {
               </thead>
               <tbody>
                 {[
-                  ["Uploads/mo", "5", "Unlimited", "Unlimited", "Custom"],
+                  ["Calls kept", "5", "Unlimited", "Unlimited", "Custom"],
                   ["Minutes/mo", "300", "1,200", "6,000", "Unlimited"],
                   ["Call duration", "30 min", "90 min", "4 hrs", "Custom"],
                   ["Team members", "1", "Up to 5", "Unlimited", "Unlimited"],

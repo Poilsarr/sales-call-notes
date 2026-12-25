@@ -248,6 +248,7 @@ export function StudioSocialProof() {
               </div>
               <Link
                 href="/security"
+                prefetch={false}
                 className="relative z-10 inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#F26522] hover:underline"
               >
                 Read our security architecture

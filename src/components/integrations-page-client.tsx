@@ -20,6 +20,8 @@ type ProviderStatus = {
   enabled: boolean;
   syncedAt: string | null;
   configured: boolean;
+  sandbox?: boolean;
+  planId?: string | null;
   error?: string;
 };
 
@@ -72,6 +74,8 @@ function IntegrationsContent() {
     slack: false,
     google_calendar: false,
   });
+  const [teamsPlanId, setTeamsPlanId] = useState("");
+  const [savingTeamsPlan, setSavingTeamsPlan] = useState(false);
   const observerRef = useRef<IntersectionObserver | null>(null);
   const handledCallbackRef = useRef(false);
 
@@ -83,6 +87,11 @@ function IntegrationsContent() {
         throw new Error(data.error || "Failed to load integrations");
       }
       setProviderStates(data.integrations);
+      setTeamsPlanId(
+        typeof data.integrations?.teams?.planId === "string"
+          ? data.integrations.teams.planId
+          : "",
+      );
       // A successful fetch proves the session is valid — cancel any pending
       // signed-out bounce (cold Clerk state / transient 401 elsewhere).
       setFetchSucceeded(true);
@@ -276,6 +285,7 @@ function IntegrationsContent() {
         ...prev,
         [provider]: { ...prev[provider], connected: false, enabled: false, syncedAt: null, error: undefined },
       }));
+      if (provider === "teams") setTeamsPlanId("");
       toast.success(`${integrations.find((item) => item.provider === provider)?.name || "Provider"} disconnected`);
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Could not disconnect integration";
@@ -286,6 +296,41 @@ function IntegrationsContent() {
       toast.error(msg);
     } finally {
       setProviderLoading((current) => ({ ...current, [provider]: false }));
+    }
+  };
+
+  const saveTeamsPlannerPlanId = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = teamsPlanId.trim();
+    if (!trimmed) {
+      toast.error("Enter a Microsoft Planner plan ID first");
+      return;
+    }
+    setSavingTeamsPlan(true);
+    try {
+      const response = await fetch("/api/integrations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "teams", planId: trimmed }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to save Planner plan ID");
+      }
+      setProviderStates((prev) => ({
+        ...prev,
+        teams: { ...prev.teams, planId: data.planId ?? trimmed, error: undefined },
+      }));
+      toast.success("Microsoft Planner plan ID saved");
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Could not save Planner plan ID";
+      setProviderStates((prev) => ({
+        ...prev,
+        teams: { ...prev.teams, error: msg },
+      }));
+      toast.error(msg);
+    } finally {
+      setSavingTeamsPlan(false);
     }
   };
 
@@ -427,6 +472,31 @@ function IntegrationsContent() {
                             </button>
                           )}
                         </div>
+                        {int.provider === "teams" && providerStates.teams.connected && (
+                          <form
+                            onSubmit={(e) => void saveTeamsPlannerPlanId(e)}
+                            className="mt-3 pt-3 border-t border-linear-secondary/60 flex items-center gap-2"
+                          >
+                            <label htmlFor="teams-planner-plan-id" className="sr-only">
+                              Planner Plan ID
+                            </label>
+                            <input
+                              id="teams-planner-plan-id"
+                              type="text"
+                              value={teamsPlanId}
+                              onChange={(e) => setTeamsPlanId(e.target.value)}
+                              placeholder="Planner Plan ID (for task sync)"
+                              className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-[12px] text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#F26522]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={savingTeamsPlan || !teamsPlanId.trim()}
+                              className="shrink-0 rounded-lg bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 text-[11px] font-medium text-white disabled:opacity-50 transition-colors"
+                            >
+                              {savingTeamsPlan ? "Saving..." : "Save"}
+                            </button>
+                          </form>
+                        )}
                       </div>
                     ) : null}
                   </div>

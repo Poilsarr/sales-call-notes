@@ -63,6 +63,19 @@ describe("extension shared helpers", () => {
     ]);
   });
 
+  it("retains speaker labels on caption batches when present (R5)", () => {
+    const batch = normalizeCaptionBatch(
+      [
+        { text: "Hello", speaker: " Alice ", timestamp: 1710000000000 },
+        { text: "Budget approved", speaker: "", timestamp: 1710000000001 },
+      ],
+      "Deal Review",
+      "ext-deal-review",
+    );
+    expect(batch[0]).toMatchObject({ text: "Hello", speaker: "Alice", meetingTitle: "Deal Review" });
+    expect("speaker" in batch[1]).toBe(false);
+  });
+
   it("exposes the live transcription endpoint on the production app origin", () => {
     expect(buildLiveTranscriptionEndpoint()).toBe(
       `${APP_BASE_URL}/api/transcribe/live`,
@@ -173,6 +186,15 @@ describe("extension caption + finalize payloads", () => {
     const huge = "x".repeat(EXTENSION_MAX_TRANSCRIPT_CHARS + 1000);
     const overflow = buildFinalizeTranscriptText([{ text: huge }]);
     expect(overflow.length).toBe(EXTENSION_MAX_TRANSCRIPT_CHARS);
+  });
+
+  it("emits Name: text lines when captions carry speakers (R5)", () => {
+    const joined = buildFinalizeTranscriptText([
+      { text: "Hello there", speaker: "Rep" },
+      { text: "Budget is approved", speaker: "Prospect" },
+      { text: "Plain line" },
+    ]);
+    expect(joined).toBe("Rep: Hello there\nProspect: Budget is approved\nPlain line");
   });
 
   it("builds a finalize FormData payload with the expected fields", () => {

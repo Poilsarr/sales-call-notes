@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { SignUp, SignOutButton, useAuth } from "@clerk/nextjs";
+import { CLERK_AUTH_APPEARANCE } from "@/components/auth-page-shell";
+import { getSafeRedirectTarget } from "@/lib/auth-redirect";
 
 const CLERK_LOAD_TIMEOUT_MS = 10_000;
 
@@ -30,7 +33,7 @@ function PulseSkeleton() {
   );
 }
 
-function AlreadySignedInCard() {
+function AlreadySignedInCard({ target = "/app" }: { target?: string }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 p-6 text-center">
       <div className="w-10 h-10 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -39,7 +42,7 @@ function AlreadySignedInCard() {
         </span>
       </div>
       <h2 className="text-[15px] font-semibold tracking-tight text-gray-900">You are already signed in</h2>
-      <p className="text-[13px] text-gray-500 mt-1">
+      <p className="text-[13px] text-gray-600 mt-1">
         To create a different account, sign out first.
       </p>
       <div className="mt-6 flex flex-col gap-3">
@@ -52,7 +55,7 @@ function AlreadySignedInCard() {
           </button>
         </SignOutButton>
         <a
-          href="/app"
+          href={target}
           className="w-full inline-flex items-center justify-center bg-white border border-gray-200 hover:bg-gray-50 text-gray-900 text-[13px] font-medium rounded-full h-10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-2"
         >
           Go to app
@@ -71,7 +74,7 @@ function LoadTimeoutCard() {
         </span>
       </div>
       <h2 className="text-[15px] font-semibold tracking-tight text-gray-900">This is taking longer than usual</h2>
-      <p className="text-[13px] text-gray-500 mt-1">
+      <p className="text-[13px] text-gray-600 mt-1">
         We couldn&rsquo;t load the sign-up form. Check your connection and try again.
       </p>
       <div className="mt-6">
@@ -87,15 +90,27 @@ function LoadTimeoutCard() {
   );
 }
 
-export default function SignUpPage() {
+function SignUpContent() {
   const { isLoaded, isSignedIn } = useAuth();
+  const pathname = usePathname() || "/sign-up";
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  // Prefer redirect_url (Clerk standard); keep legacy ?redirect= working.
+  const target = getSafeRedirectTarget(
+    searchParams.get("redirect_url") || searchParams.get("redirect"),
+  );
   const [timedOut, setTimedOut] = useState(false);
+  const isSsoCallback = pathname.includes("sso-callback");
 
   useEffect(() => {
     if (isLoaded) return;
     const timer = setTimeout(() => setTimedOut(true), CLERK_LOAD_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [isLoaded]);
+
+  useEffect(() => {
+    if (isLoaded && isSignedIn && !isSsoCallback) router.replace(target);
+  }, [isLoaded, isSignedIn, isSsoCallback, target, router]);
 
   if (!isLoaded) {
     return (
@@ -106,7 +121,7 @@ export default function SignUpPage() {
               <span className="text-white text-[11px] font-bold tracking-tight">G</span>
             </div>
             <h1 className="text-[20px] font-semibold tracking-tight text-gray-900">Create your account</h1>
-            <p className="text-[13px] text-gray-500 mt-1">Start your free trial — no credit card needed</p>
+            <p className="text-[13px] text-gray-600 mt-1">Continue with Google (Gmail) or GitHub — no credit card needed</p>
           </div>
           {timedOut ? <LoadTimeoutCard /> : <PulseSkeleton />}
         </div>
@@ -114,7 +129,7 @@ export default function SignUpPage() {
     );
   }
 
-  if (isSignedIn) {
+  if (isSignedIn && !isSsoCallback) {
     return (
       <main id="main" className="min-h-screen bg-[#EFEFEF] flex items-center justify-center px-4 py-20">
         <div className="w-full max-w-[400px]">
@@ -123,13 +138,18 @@ export default function SignUpPage() {
               <span className="text-white text-[11px] font-bold tracking-tight">G</span>
             </div>
             <h1 className="text-[20px] font-semibold tracking-tight text-gray-900">Create your account</h1>
-            <p className="text-[13px] text-gray-500 mt-1">Start your free trial — no credit card needed</p>
+            <p className="text-[13px] text-gray-600 mt-1">Continue with Google (Gmail) or GitHub — no credit card needed</p>
           </div>
-          <AlreadySignedInCard />
+          <AlreadySignedInCard target={target} />
         </div>
       </main>
     );
   }
+
+  const signInHref =
+    target !== "/app"
+      ? `/sign-in?redirect_url=${encodeURIComponent(target)}`
+      : "/sign-in";
 
   return (
     <main id="main" className="min-h-screen bg-[#EFEFEF] flex items-center justify-center px-4 py-20">
@@ -139,35 +159,30 @@ export default function SignUpPage() {
             <span className="text-white text-[11px] font-bold tracking-tight">G</span>
           </div>
           <h1 className="text-[20px] font-semibold tracking-tight text-gray-900">Create your account</h1>
-          <p className="text-[13px] text-gray-500 mt-1">Start your free trial — no credit card needed</p>
+          <p className="text-[13px] text-gray-600 mt-1">Continue with Google (Gmail) or GitHub — no credit card needed</p>
         </div>
         <SignUp
           routing="path"
           path="/sign-up"
-          fallbackRedirectUrl="/app"
-          signInUrl="/sign-in"
-          appearance={{
-            elements: {
-              rootBox: "w-full",
-              card: "shadow-none bg-white rounded-2xl border border-gray-200 p-6",
-              headerTitle: "hidden",
-              headerSubtitle: "hidden",
-              socialButtonsBlockButton:
-                "bg-white border border-gray-200 hover:bg-gray-50 text-gray-900 text-[13px] font-medium rounded-full h-10",
-              socialButtonsBlockButtonText: "text-gray-900",
-              dividerLine: "bg-gray-200",
-              dividerText: "text-gray-400 text-[11px]",
-              formFieldLabel: "text-gray-700 text-[12px] font-medium",
-              formFieldInput:
-                "bg-white border border-gray-200 rounded-xl text-[13px] text-gray-900 h-10 px-4 focus:border-[#F26522] focus:ring-1 focus:ring-[#F26522]",
-              formButtonPrimary:
-                "bg-[#F26522] hover:bg-[#e05a1a] text-white rounded-full text-[13px] font-medium h-10",
-              footerActionLink: "text-[#F26522] hover:text-[#e05a1a] text-[12px]",
-              footerActionText: "text-gray-500 text-[12px]",
-            },
-          }}
+          fallbackRedirectUrl={target}
+          signInUrl={signInHref}
+          appearance={CLERK_AUTH_APPEARANCE}
         />
       </div>
     </main>
+  );
+}
+
+export default function SignUpPage() {
+  return (
+    <Suspense fallback={
+      <main id="main" className="min-h-screen bg-[#EFEFEF] flex items-center justify-center px-4 py-20">
+        <div className="w-full max-w-[400px]">
+          <PulseSkeleton />
+        </div>
+      </main>
+    }>
+      <SignUpContent />
+    </Suspense>
   );
 }

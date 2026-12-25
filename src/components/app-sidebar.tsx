@@ -17,6 +17,7 @@ import {
   LogOut,
   Calendar,
   ShieldCheck,
+  CreditCard,
   X,
 } from 'lucide-react';
 import GaugeLogo from '@/components/gauge-logo';
@@ -46,6 +47,7 @@ const navItems = [
   { href: '/team', label: 'Team', icon: Users },
   { href: '/dashboard', label: 'Analytics', icon: BarChart3 },
   { href: '/integrations', label: 'Integrations', icon: Plug },
+  { href: '/billing', label: 'Billing', icon: CreditCard },
   { href: '/settings', label: 'Settings', icon: Settings },
   { href: '/admin', label: 'Admin', icon: ShieldCheck },
 ];

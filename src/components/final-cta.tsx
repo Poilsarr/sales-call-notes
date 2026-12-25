@@ -43,6 +43,7 @@ export default function FinalCta() {
                 </Link>
                 <Link
                   href="/demo"
+                  prefetch={false}
                   className="text-[14px] text-gray-600 hover:text-gray-900 font-medium underline underline-offset-4 px-4 py-2.5"
                 >
                   See live demo →

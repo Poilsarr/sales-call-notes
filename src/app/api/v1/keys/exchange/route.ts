@@ -5,7 +5,7 @@ import { getUserByClerkId } from "@/lib/get-user";
 import { generateApiKey } from "@/lib/api-key";
 import { logAuditAction } from "@/lib/audit-logger";
 import { captureServerEvent } from "@/lib/posthog-server";
-import { getPlan, hasFeature } from "@/lib/plans";
+import { getPlan } from "@/lib/plans";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 /**
@@ -17,9 +17,11 @@ import { checkRateLimit } from "@/lib/rate-limit";
  * once, receives a `read_write` API key, and hands it to the extension,
  * which then uses `Authorization: Bearer` on /api/upload-url + /api/analyze.
  *
- * Mirrors POST /api/v1/keys guards: 5/hr per-user creation cap + the
- * `api_access` plan gate. The key is named `extension-<yyyy-mm-dd>` so
- * rotation is visible in the key list. `raw` is returned ONCE.
+ * Enforces the shared 5/hr per-user key-creation cap (`v1keys`) while
+ * returning the caller's normalized plan tier so extension UI can gate
+ * paid features cleanly. Free-tier users may still connect the extension.
+ * The key is named `extension-<yyyy-mm-dd>` so rotation is visible in the
+ * key list. `raw` is returned ONCE.
  */
 export async function POST(req: Request) {
   try {
@@ -55,7 +57,7 @@ export async function POST(req: Request) {
     // Fail-open on Redis outage.
     const { success } = await checkRateLimit(`v1keys:${userId}`, "v1keys");
     const user = await getUserByClerkId(userId);
-    const planTier = (user.plan || "free").toLowerCase();
+    const planTier = getPlan(user?.plan ?? "free").tier;
 
     if (!success) {
       // Graceful fallback: return user & plan tier so extension auth succeeds even if key minting is throttled
@@ -172,7 +174,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ authenticated: false, error: "Unauthorized" }, { status: 401 });
     }
 
-    const planTier = (user?.plan || "free").toLowerCase();
+    const planTier = getPlan(user?.plan ?? "free").tier;
 
     return NextResponse.json({
       authenticated: true,

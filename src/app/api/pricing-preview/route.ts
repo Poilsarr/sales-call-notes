@@ -17,8 +17,30 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Paddle not configured" }, { status: 503 });
     }
 
-    const { items, country } = await req.json();
-    if (!Array.isArray(items) || items.length === 0) {
+    let payload: unknown;
+    try {
+      payload = await req.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    }
+
+    const { items, country } = (payload ?? {}) as {
+      items?: Array<{ priceId?: unknown; quantity?: unknown }>;
+      country?: unknown;
+    };
+    if (
+      !Array.isArray(items) ||
+      items.length === 0 ||
+      items.some(
+        (it) =>
+          !it ||
+          typeof it.priceId !== "string" ||
+          it.priceId.trim().length === 0 ||
+          typeof it.quantity !== "number" ||
+          !Number.isFinite(it.quantity) ||
+          it.quantity < 1,
+      )
+    ) {
       return NextResponse.json({ error: "Invalid items" }, { status: 400 });
     }
 
@@ -26,9 +48,9 @@ export async function POST(req: NextRequest) {
 
     const body: Record<string, unknown> = {
       // Paddle REST API expects snake_case field names.
-      items: items.map((it: { priceId: string; quantity: number }) => ({
-        price_id: it.priceId,
-        quantity: it.quantity,
+      items: items.map((it) => ({
+        price_id: (it.priceId as string).trim(),
+        quantity: Math.floor(it.quantity as number),
       })),
     };
     // Pass country only when the caller actually detected one (never a fake sentinel).

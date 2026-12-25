@@ -53,4 +53,17 @@ describe("Plans Configuration", () => {
   it("free plan should have 5 upload limit", () => {
     expect(PLANS.free.uploadLimit).toBe(5);
   });
+
+  it("D-QUOTA B semantics: uploadLimit is rolling kept-visible, minutes stay monthly", () => {
+    // Kept-visible count (never a hard creation block): free keeps 5.
+    expect(PLANS.free.uploadLimit).toBe(5);
+    expect(PLANS.pro.uploadLimit).toBe("unlimited");
+    // Monthly minute meter + per-call duration caps remain real limits.
+    expect(PLANS.free.minuteLimit).toBe(300);
+    expect(PLANS.free.callDurationLimit).toBe(30);
+    expect(PLANS.pro.minuteLimit).toBe(1200);
+    expect(PLANS.pro.callDurationLimit).toBe(90);
+    expect(PLANS.business.minuteLimit).toBe(6000);
+    expect(PLANS.enterprise.minuteLimit).toBe("unlimited");
+  });
 });

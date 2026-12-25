@@ -24,7 +24,7 @@ describe("POST /api/slack send-summary IDOR guard", () => {
 
   it("forbids sending another team's non-shared call to Slack", async () => {
     mocks.auth.mockResolvedValue({ userId: "clerk-1" });
-    mocks.getUserByClerkId.mockResolvedValue({ id: "u1", teamId: "t1", teamRole: "MEMBER" });
+    mocks.getUserByClerkId.mockResolvedValue({ id: "u1", teamId: "t1", teamRole: "MEMBER", plan: "PRO" });
     mocks.prisma.call.findUnique.mockResolvedValue({
       id: "other-call",
       userId: "someone-else",
@@ -44,7 +44,7 @@ describe("POST /api/slack send-summary IDOR guard", () => {
 
   it("allows the owner to send their own call", async () => {
     mocks.auth.mockResolvedValue({ userId: "clerk-1" });
-    mocks.getUserByClerkId.mockResolvedValue({ id: "u1", teamId: null, teamRole: "MEMBER" });
+    mocks.getUserByClerkId.mockResolvedValue({ id: "u1", teamId: null, teamRole: "MEMBER", plan: "PRO" });
     mocks.prisma.call.findUnique.mockResolvedValue({
       id: "my-call",
       userId: "u1",
@@ -60,5 +60,16 @@ describe("POST /api/slack send-summary IDOR guard", () => {
 
     const res = await POST({ json: () => Promise.resolve({ callId: "my-call" }) } as any);
     expect(res.status).toBe(200);
+  });
+
+  it("returns 403 for a Free-plan user before reading the call", async () => {
+    mocks.auth.mockResolvedValue({ userId: "clerk-1" });
+    mocks.getUserByClerkId.mockResolvedValue({ id: "u1", teamId: null, teamRole: "MEMBER", plan: "FREE" });
+
+    const res = await POST({ json: () => Promise.resolve({ callId: "my-call" }) } as any);
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.upgradeUrl).toContain("feature=slack_integration");
+    expect(mocks.prisma.call.findUnique).not.toHaveBeenCalled();
   });
 });

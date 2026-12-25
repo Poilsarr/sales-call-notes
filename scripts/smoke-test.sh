@@ -58,17 +58,18 @@ check() {
 
 # --- Public pages (must return 200) ---
 check "landing"              "/"                          "200"
-check "demo"                 "/demo"                      "200"
-check "pricing"              "/pricing"                   "200"
-check "features"             "/features"                  "200"
-check "integrations"         "/integrations"              "307"  # auth-gated, redirect to sign-in
 check "sign-in"              "/sign-in"                   "200"
 check "sign-up"              "/sign-up"                   "200"
 check "privacy"              "/privacy"                   "200"
 check "terms"                "/terms"                     "200"
 check "refund"               "/refund"                    "200"
+check "extension-zip"        "/gauge-extension-1.0.0.zip"  "200"
 
-# --- Auth-gated (expect 200-or-auth since no cookies in curl) ---
+# --- Auth-gated pages ---
+check "demo"                 "/demo"                      "307"
+check "pricing"              "/pricing"                   "307"
+check "features"             "/features"                  "307"
+check "integrations"         "/integrations"              "307"
 check "dashboard"            "/dashboard"                 "200-or-auth"
 check "team"                 "/team"                      "200-or-auth"
 check "billing"              "/billing"                   "200-or-auth"

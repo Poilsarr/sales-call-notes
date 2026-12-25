@@ -22,10 +22,14 @@ export async function GET(_req: NextRequest) {
 
     // Calls are keyed by DB user id — count by the resolved DB user, not the
     // Clerk id (which always counted 0).
+    // D-QUOTA B: `usage` is the rolling VISIBLE (non-archived) kept count
+    // vs uploadLimit (mirrors history's visibleCount) — not a monthly
+    // creation count, and there is no call-count reset at month boundary.
+    // Minutes stay monthly (aggregate below) and are returned unchanged.
     const dbUserId = user?.id ?? userId;
     const [usage, minuteAgg] = await Promise.all([
       prisma.call.count({
-        where: { userId: dbUserId, createdAt: { gte: startOfMonth } },
+        where: { userId: dbUserId, archived: false },
       }),
       prisma.call.aggregate({
         where: { userId: dbUserId, createdAt: { gte: startOfMonth } },
@@ -47,6 +51,7 @@ export async function GET(_req: NextRequest) {
       plan,
       planName: cfg.name,
       usage,
+      visibleCount: usage,
       minuteUsage,
       limit: cfg.uploadLimit,
       minuteLimit: cfg.minuteLimit,
@@ -71,7 +76,8 @@ export async function POST(req: NextRequest) {
     const { userId } = await auth();
     if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const { plan: targetPlan } = await req.json();
+    const body = await req.json().catch(() => null);
+    const targetPlan = body?.plan;
     if (!targetPlan) {
       return NextResponse.json({ error: "plan required" }, { status: 400 });
     }
@@ -97,7 +103,7 @@ export async function POST(req: NextRequest) {
         await prisma.$transaction([
           prisma.user.update({
             where: { id: user.id, paddleSubscriptionId: null },
-            data: { plan: "FREE", credits: 5 },
+            data: { plan: "FREE", credits: 5, subscriptionPlan: null, subscriptionStatus: null },
           }),
           prisma.apiKey.updateMany({
             where: { userId: user.id, revokedAt: null },

@@ -29,7 +29,7 @@ const COMPARISON = [
   ["CRM sync", "HubSpot, Salesforce", "Enterprise only", "HubSpot, Salesforce"],
   ["Microsoft Teams", "Yes", "Yes", "Yes"],
   ["SSO / SAML", "Enterprise", "Enterprise", "Enterprise"],
-  ["API access", "Business+", "Enterprise", "Business+"],
+  ["API access", "Pro+", "Enterprise", "Business+"],
 ];
 
 const FAQ = [
@@ -43,7 +43,7 @@ const FAQ = [
   },
   {
     q: "What happens if I exceed my plan's minutes?",
-    a: "We never silently auto-charge you. On the Free plan you'll see a usage banner at 80%. When you hit your limit, your oldest calls are archived — never deleted — until you upgrade or your monthly cycle resets. Pro and Business don't have upload pauses; their minute pools just continue. No surprise overage fees.",
+    a: "We never silently auto-charge you. On the Free plan you'll see a usage banner at 80% of your monthly minutes. Call count never hard-blocks you: we keep your 5 most recent calls visible and archive older ones — archived, never deleted — until you upgrade (which restores them) or you restore one manually. Monthly minutes reset each month, and new transcriptions wait for the next cycle or an upgrade once that pool is used. No surprise overage fees.",
   },
   {
     q: "Can I switch plans later?",
@@ -232,7 +232,7 @@ export default function PricingClient({
       // loads must never bounce a signed-in buyer to /sign-up.
       if (!clerkLoaded) return;
       if (!isSignedIn) {
-        window.location.href = `/sign-up?redirect=/pricing`;
+        window.location.href = `/sign-up?redirect_url=/pricing`;
         return;
       }
       // Validate before opening Paddle: never hand the SDK an empty or

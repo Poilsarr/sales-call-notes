@@ -129,6 +129,7 @@ export function StudioShowcaseBento() {
                 </div>
                 <Link
                   href="/extension"
+                  prefetch={false}
                   className="hidden sm:inline-flex items-center gap-1 text-[12px] font-semibold text-[#F26522] hover:underline shrink-0 mb-1"
                 >
                   <span>Get extension</span>

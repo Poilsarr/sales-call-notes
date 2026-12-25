@@ -115,12 +115,19 @@ export function buildSignInUrl(returnTo = "/extension/connect", origin = getCach
 export function normalizeCaptionBatch(captions = [], meetingTitle = "", sessionId = "ext-meeting") {
   return captions
     .filter((caption) => caption && typeof caption.text === "string" && caption.text.trim())
-    .map((caption) => ({
-      text: caption.text.trim().slice(0, MAX_CAPTION_CHARS),
-      meetingTitle,
-      sessionId,
-      timestamp: new Date(caption.timestamp).toISOString(),
-    }));
+    .map((caption) => {
+      const speaker =
+        typeof caption.speaker === "string" && caption.speaker.trim()
+          ? caption.speaker.trim().slice(0, 100)
+          : "";
+      return {
+        text: caption.text.trim().slice(0, MAX_CAPTION_CHARS),
+        ...(speaker ? { speaker } : {}),
+        meetingTitle,
+        sessionId,
+        timestamp: new Date(Number.isFinite(caption.timestamp) ? caption.timestamp : Date.now()).toISOString(),
+      };
+    });
 }
 
 export function classifyUploadStatus(status) {
@@ -194,7 +201,11 @@ export function buildFinalizeTranscriptText(captions = []) {
   if (!Array.isArray(captions) || captions.length === 0) return "";
   const joined = captions
     .filter((c) => c && typeof c.text === "string" && c.text.trim())
-    .map((c) => c.text.trim())
+    .map((c) => {
+      const text = c.text.trim();
+      const speaker = typeof c.speaker === "string" ? c.speaker.trim() : "";
+      return speaker ? `${speaker}: ${text}` : text;
+    })
     .join("\n");
   return joined.slice(0, MAX_TRANSCRIPT_CHARS);
 }
@@ -676,6 +687,14 @@ export function getMeetingTitle(doc) {
   return "";
 }
 
+export async function readMinuteLimitError(response) {
+  if (response?.status !== 429 || typeof response.clone !== "function") return null;
+  const failure = await response.clone().json().catch(() => null);
+  return failure?.code === "MINUTE_LIMIT_EXCEEDED"
+    ? failure.error || "Transcription minute limit reached."
+    : null;
+}
+
 // --- Retry helper with injectable fetch (pure apart from the fetch impl) ---
 export async function fetchWithBackoff(url, options = {}, config = {}) {
   const {
@@ -694,6 +713,7 @@ export async function fetchWithBackoff(url, options = {}, config = {}) {
         const kind = classifyUploadStatus(response.status);
         if (kind === "ok") return response;
         if (kind === "needs_reauth" || kind === "client_error") return response;
+        if (kind === "rate_limited" && await readMinuteLimitError(response)) return response;
         lastError = new Error(`upload failed with status ${response.status}`);
       } else {
         return response;
@@ -745,9 +765,7 @@ export function resolveCallPresentation(call, origin = getCachedAppOrigin()) {
 export function buildManualUploadInstructions(callUrl = "") {
   const where = callUrl ? ` at ${callUrl}` : " in the Gauge dashboard";
   return (
-    "Automatic upload is unavailable (the API-key backend is not enabled yet). " +
-    "Manual fallback: 1) stop the recording, 2) download the captured audio, " +
-    `3) upload it by hand${where}. Your captions are still saved locally by the extension.`
+    `Manual fallback: download the captured audio and upload it${where}.`
   );
 }
 

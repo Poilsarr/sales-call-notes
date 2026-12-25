@@ -15,8 +15,8 @@ export async function checkFeatureAccess(
   metadata?: { currentUsage?: number }
 ): Promise<EntitlementResult> {
   const user = await getUserByClerkId(userId);
-  const planTier: PlanTier = ((user?.plan?.toLowerCase() as PlanTier) || "free") as PlanTier;
-  const plan = getPlan(planTier);
+  const plan = getPlan(user?.plan ?? "free");
+  const planTier = plan.tier;
 
   const allowed = hasFeature(plan, feature);
   if (!allowed) {
@@ -28,22 +28,12 @@ export async function checkFeatureAccess(
     };
   }
 
-  if (feature === "upload_audio" && plan.uploadLimit !== "unlimited") {
-    // Server-derived usage: count Calls by DB user id when the caller did
-    // not supply currentUsage (previously the limit was only enforced for
-    // callers who volunteered a usage number — i.e. never). Minute-limit
-    // enforcement pre-upload is Phase 2 (needs duration metadata).
-    const currentUsage =
-      metadata?.currentUsage ?? (user?.id ? await getUsageCount(user.id) : undefined);
-    if (currentUsage !== undefined && currentUsage >= plan.uploadLimit) {
-      return {
-        allowed: false,
-        plan: planTier,
-        reason: `Monthly upload limit reached (${plan.uploadLimit}). Upgrade for unlimited uploads.`,
-        upgradeUrl: `/pricing`,
-      };
-    }
-  }
+  // D-QUOTA B: call COUNT is never a hard gate. uploadLimit is a rolling
+  // visible-kept limit (see plans.ts) — creation always proceeds and
+  // enforceCallRetention archives the oldest overflow afterwards. The
+  // monthly minute meter is enforced separately at transcription time
+  // (analyze/captions), where a duration is measurable/estimable.
+  void metadata;
 
   return { allowed: true, plan: planTier };
 }
@@ -62,23 +52,20 @@ function getRequiredPlanTier(feature: FeatureId): string {
 }
 
 /**
- * Monthly Call count. `userId` is the DB user id (Call.userId FK) — callers
- * must resolve Clerk→DB first via getUserByClerkId (getUserPlan does).
+ * Visible (non-archived) Call count — the D-QUOTA B meter compared against
+ * uploadLimit ("calls kept"), NOT a monthly creation count. `userId` is the
+ * DB user id (Call.userId FK) — callers must resolve Clerk→DB first via
+ * getUserByClerkId (getUserPlan does).
  */
 export async function getUsageCount(userId: string): Promise<number> {
-  const startOfMonth = new Date();
-  startOfMonth.setDate(1);
-  startOfMonth.setHours(0, 0, 0, 0);
-
   return prisma.call.count({
-    where: { userId, createdAt: { gte: startOfMonth } },
+    where: { userId, archived: false },
   });
 }
 
 export async function getUserPlan(userId: string): Promise<{ tier: PlanTier; usage: number; limit: number | "unlimited" }> {
   const user = await getUserByClerkId(userId);
-  const tier: PlanTier = ((user?.plan?.toLowerCase() as PlanTier) || "free") as PlanTier;
-  const plan = getPlan(tier);
+  const plan = getPlan(user?.plan ?? "free");
   const usage = user?.id ? await getUsageCount(user.id) : 0;
-  return { tier, usage, limit: plan.uploadLimit === "unlimited" ? "unlimited" : plan.uploadLimit as number };
+  return { tier: plan.tier, usage, limit: plan.uploadLimit === "unlimited" ? "unlimited" : plan.uploadLimit as number };
 }

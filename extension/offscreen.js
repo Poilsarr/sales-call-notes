@@ -5,7 +5,7 @@
  * MV3 service workers are killed after ~30s and cannot hold a MediaStream.
  *
  * Flow: OFFSCREEN_START_AUDIO { streamId?, meetingTitle } -> getUserMedia on
- * the tab stream (getDisplayMedia fallback) -> MediaRecorder timeslices
+ * the tab stream or microphone -> MediaRecorder timeslices
  * (CHUNK_TIMESLICE_MS) buffered in memory -> on stop: single Blob ->
  * POST /api/upload-url (Bearer) -> PUT presignedUrl with backoff ->
  * POST /api/analyze { blobUrl } (Bearer) -> OFFSCREEN_DONE { id, callUrl, analysisAvailable }.
@@ -25,22 +25,23 @@ import {
   buildManualUploadInstructions,
   buildUploadUrlEndpoint,
   fetchWithBackoff,
-  getApiKeyFromSession,
-  getCachedAppOrigin,
-  getChunkPlan,
+  readMinuteLimitError,
   resolveFinalizeCall,
-  setApiKeyInSession,
 } from "./shared.js";
 
 let recorder = null;
 let mediaStream = null;
+let capturedStream = null;
 let micStream = null;
 let audioContext = null;
 let slices = [];
 let recording = false;
 let meetingTitle = "";
+let recordingOrigin = "";
 let startedAt = 0;
-let lastRecordedBlob = null;
+let stoppedRecorder = null;
+let pendingAudio = null;
+let uploading = false;
 let lastDownloadUrl = null;
 let analyserInterval = null;
 let micAnalyser = null;
@@ -53,7 +54,7 @@ function hasChrome() {
 function send(message) {
   if (!hasChrome() || !chrome.runtime?.sendMessage) return;
   try {
-    chrome.runtime.sendMessage(message);
+    chrome.runtime.sendMessage(message, () => { void chrome.runtime.lastError; });
   } catch (error) {
     console.warn("[Gauge:offscreen] send failed", error);
   }
@@ -96,6 +97,7 @@ async function acquireStream(streamId) {
       if (stream && stream.getAudioTracks().length > 0) {
         return { stream, source: "tab" };
       }
+      stream?.getTracks().forEach((track) => track.stop());
     } catch (error) {
       console.debug("[Gauge:offscreen] tab stream unavailable, falling back to mic", error);
     }
@@ -113,12 +115,8 @@ async function acquireStream(streamId) {
   }
 }
 
-async function startCapture({ streamId, meetingTitle: title }) {
-  if (recording) return { ok: true, already: true };
-  const apiKey = await getApiKeyFromSession();
-  if (!apiKey) {
-    console.debug("[Gauge:offscreen] Starting capture without API key; will record locally");
-  }
+async function startCapture({ streamId, meetingTitle: title, appOrigin }) {
+  if (recording || uploading) return { ok: false, error: "Another recording is processing." };
   let streamInfo;
   try {
     streamInfo = await acquireStream(streamId);
@@ -133,14 +131,11 @@ async function startCapture({ streamId, meetingTitle: title }) {
   const streamSource = streamInfo.source;
 
   meetingTitle = typeof title === "string" ? title.slice(0, 200) : "";
+  recordingOrigin = appOrigin;
   slices = [];
   startedAt = Date.now();
-  lastRecordedBlob = null;
-  if (lastDownloadUrl) {
-    try { URL.revokeObjectURL(lastDownloadUrl); } catch {}
-    lastDownloadUrl = null;
-  }
-
+  capturedStream = rawStream;
+  let captureSource = streamSource;
   let recordStream = rawStream;
 
   if (streamSource === "tab") {
@@ -150,6 +145,7 @@ async function startCapture({ streamId, meetingTitle: title }) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         audioContext = new AudioCtx();
+        void audioContext.resume().catch(() => {});
         const tabSource = audioContext.createMediaStreamSource(rawStream);
         tabSource.connect(audioContext.destination);
 
@@ -164,6 +160,7 @@ async function startCapture({ streamId, meetingTitle: title }) {
             tabSource.connect(mixedDestination);
             micSource.connect(mixedDestination);
             recordStream = mixedDestination.stream;
+            captureSource = "tab+mic";
           }
         } catch (micErr) {
           console.debug("[Gauge:offscreen] Mic capture unavailable, recording tab audio only", micErr);
@@ -178,6 +175,7 @@ async function startCapture({ streamId, meetingTitle: title }) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
         audioContext = new AudioCtx();
+        void audioContext.resume().catch(() => {});
         const micSource = audioContext.createMediaStreamSource(rawStream);
         micAnalyser = audioContext.createAnalyser();
         micAnalyser.fftSize = 64;
@@ -190,37 +188,38 @@ async function startCapture({ streamId, meetingTitle: title }) {
 
   mediaStream = recordStream;
 
-  const mimeType = pickMimeType();
-  recorder = new MediaRecorder(
-    mediaStream,
-    {
+  try {
+    const mimeType = pickMimeType();
+    recorder = new MediaRecorder(mediaStream, {
       ...(mimeType ? { mimeType } : {}),
       audioBitsPerSecond: AUDIO_BITRATE_BPS,
-    },
-  );
-  recorder.ondataavailable = (event) => {
-    if (event?.data && event.data.size > 0) {
-      slices.push(event.data);
-      const loaded = slices.reduce((sum, part) => sum + part.size, 0);
-      reportProgress(loaded, loaded, slices.length);
-    }
-  };
-  recorder.onstop = () => {
-    finalizeUpload().catch((error) => {
-      console.debug("[Gauge:offscreen] finalize failed", error);
-      send({
-        type: MESSAGE_TYPES.OFFSCREEN_ERROR,
-        message: error?.message || "Upload failed",
-        manual: buildManualUploadInstructions(),
-        downloadUrl: lastDownloadUrl,
-      });
     });
-  };
-  recorder.start(CHUNK_TIMESLICE_MS);
-  recording = true;
-  startAudioHealthMonitor();
-  send({ type: MESSAGE_TYPES.RECORDING_STATUS, recording: true, meetingTitle });
-  return { ok: true };
+    recorder.ondataavailable = (event) => {
+      if (event?.data && event.data.size > 0) {
+        slices.push(event.data);
+        const loaded = slices.reduce((sum, part) => sum + part.size, 0);
+        reportProgress(loaded, loaded, slices.length);
+      }
+    };
+    stoppedRecorder = new Promise((resolve) => {
+      recorder.onstop = () => {
+        resolve();
+        if (recording) send({ type: "OFFSCREEN_CAPTURE_ENDED" });
+      };
+    });
+    for (const track of capturedStream.getTracks()) {
+      track.addEventListener("ended", () => {
+        if (recording) send({ type: "OFFSCREEN_CAPTURE_ENDED" });
+      }, { once: true });
+    }
+    recorder.start(CHUNK_TIMESLICE_MS);
+    recording = true;
+    startAudioHealthMonitor();
+    return { ok: true, captureSource };
+  } catch (error) {
+    teardown();
+    return { ok: false, error: error.message || "Failed to start the audio recorder." };
+  }
 }
 
 function startAudioHealthMonitor() {
@@ -269,42 +268,30 @@ function startAudioHealthMonitor() {
   }, 100);
 }
 
-async function stopCapture() {
-  if (!recording) {
-    teardown();
-    return { ok: true, empty: true };
-  }
+async function stopCapture(transcript = "") {
+  if (!recording) return { ok: true, empty: true };
   recording = false;
-  await new Promise((resolve) => {
-    try {
-      if (recorder && recorder.state !== "inactive") {
-        // Wrap (do not clobber) the onstop hook installed at start, which
-        // runs finalizeUpload fire-and-forget; completion is reported via
-        // OFFSCREEN_DONE / OFFSCREEN_ERROR messages.
-        const previousOnStop = recorder.onstop;
-        recorder.onstop = (event) => {
-          try {
-            previousOnStop?.call(recorder, event);
-          } catch {
-            // finalize hook already guards its own errors
-          }
-          resolve();
-        };
-        try {
-          if (recorder.state === "recording") {
-            recorder.requestData();
-          }
-        } catch (e) {
-          console.debug("[Gauge:offscreen] requestData notice", e);
-        }
-        recorder.stop();
-      } else {
-        resolve();
-      }
-    } catch {
-      resolve();
-    }
-  });
+  try {
+    if (recorder.state !== "inactive") recorder.stop();
+    await stoppedRecorder;
+  } finally {
+    teardown();
+  }
+
+  const blob = new Blob(slices, { type: AUDIO_CONTENT_TYPE });
+  slices = [];
+  if (!blob.size) return { ok: true, empty: true };
+
+  if (lastDownloadUrl) URL.revokeObjectURL(lastDownloadUrl);
+  lastDownloadUrl = URL.createObjectURL(blob);
+  pendingAudio = {
+    blob,
+    transcript,
+    meetingTitle,
+    origin: recordingOrigin,
+    filename: `meeting-${new Date(startedAt || Date.now()).toISOString().replace(/[:.]/g, "-")}.webm`,
+  };
+  void uploadAudio();
   return { ok: true };
 }
 
@@ -323,146 +310,89 @@ function teardown() {
   } catch {}
   micStream = null;
 
-  try {
-    if (mediaStream) {
-      for (const track of mediaStream.getTracks()) track.stop();
-    }
-  } catch {}
+  for (const stream of new Set([capturedStream, mediaStream])) {
+    stream?.getTracks().forEach((track) => track.stop());
+  }
+  capturedStream = null;
   mediaStream = null;
 
   try {
     if (audioContext && audioContext.state !== "closed") {
-      audioContext.close();
+      void audioContext.close().catch(() => {});
     }
   } catch {}
   audioContext = null;
 
   recorder = null;
+  stoppedRecorder = null;
   recording = false;
 }
 
-async function finalizeUpload() {
-  let apiKey = await getApiKeyFromSession();
-  const blob = new Blob(slices, { type: AUDIO_CONTENT_TYPE });
-  lastRecordedBlob = blob;
-  teardown();
-
-  if (blob.size === 0) {
-    slices = [];
-    send({ type: MESSAGE_TYPES.OFFSCREEN_DONE, empty: true, meetingTitle });
-    return;
-  }
-
+async function uploadAudio() {
+  if (uploading || !pendingAudio) return;
+  uploading = true;
+  const { blob, filename, meetingTitle, transcript, origin } = pendingAudio;
+  send({ type: MESSAGE_TYPES.RECORDING_STATUS, recording: false, finalizing: true });
   try {
-    lastDownloadUrl = URL.createObjectURL(blob);
-  } catch {}
-
-  const filename = `meeting-${new Date(startedAt || Date.now()).toISOString().replace(/[:.]/g, "-")}.webm`;
-
-  // If apiKey is null, proactively request background to auto-exchange from Clerk session
-  if (!apiKey) {
-    try {
-      const authRes = await new Promise((resolve) => {
-        chrome.runtime.sendMessage({ type: "ENSURE_API_KEY" }, resolve);
+    const result = await new Promise((resolve) => {
+      chrome.runtime.sendMessage({ type: "ENSURE_API_KEY" }, (response) => {
+        void chrome.runtime.lastError;
+        resolve(response);
       });
-      if (authRes?.apiKey) {
-        apiKey = authRes.apiKey;
-        await setApiKeyInSession(apiKey);
-      }
-    } catch (e) {
-      console.warn("[Gauge:offscreen] ENSURE_API_KEY failed", e);
-    }
-  }
-
-  if (!apiKey) {
-    send({
-      type: MESSAGE_TYPES.OFFSCREEN_ERROR,
-      message: "Audio recording saved locally. Connect your Gauge account to generate AI notes.",
-      manual: "Click 'Connect Gauge Account' in the side panel or download the recording.",
-      downloadUrl: lastDownloadUrl,
-      filename,
     });
-    return;
-  }
-
-  // Chunk plan drives progress reporting; the presigned PUT itself is atomic.
-  const plan = getChunkPlan(blob.size);
-  reportProgress(0, blob.size, plan.length);
-
-  let transcript = "";
-  try {
-    const stored = await new Promise((resolve) => {
-      chrome.storage.local.get({ lastMeetingCaptions: [] }, resolve);
-    });
-    if (stored?.lastMeetingCaptions && Array.isArray(stored.lastMeetingCaptions) && stored.lastMeetingCaptions.length > 0) {
-      transcript = stored.lastMeetingCaptions
-        .map((c) => (c.speaker ? `${c.speaker}: ${c.text}` : c.text))
-        .join("\n");
+    if (!origin || result?.appOrigin !== origin) {
+      throw new Error("Reconnect the Gauge site used when you started this recording.");
     }
-  } catch {}
+    const apiKey = result.apiKey;
+    if (!apiKey) throw new Error("Connect your Gauge account to upload the recording.");
 
-  try {
-    const uploadRes = await fetchWithBackoff(
-      buildUploadUrlEndpoint(),
-      {
-        method: "POST",
-        headers: buildBearerHeaders(apiKey),
-        body: JSON.stringify({ filename, fileSize: blob.size, contentType: AUDIO_CONTENT_TYPE }),
-      },
-    );
+    const uploadRes = await fetchWithBackoff(buildUploadUrlEndpoint(origin), {
+      method: "POST",
+      headers: buildBearerHeaders(apiKey),
+      body: JSON.stringify({ filename, fileSize: blob.size, contentType: AUDIO_CONTENT_TYPE }),
+    });
     if (!uploadRes.ok) {
-      throw new Error(
-        uploadRes.status === 401 || uploadRes.status === 403
-          ? "API key rejected (401/403). Re-paste a fresh key from POST /api/v1/keys/exchange."
-          : `upload-url failed (${uploadRes.status}). ${buildManualUploadInstructions()}`,
-      );
+      const failure = await uploadRes.json().catch(() => null);
+      throw new Error(failure?.error || `Could not prepare audio upload (${uploadRes.status}).`);
     }
     const { presignedUrl, blobUrl } = await uploadRes.json();
-    if (!presignedUrl || !blobUrl) throw new Error("upload-url returned no presignedUrl/blobUrl");
+    if (!presignedUrl || !blobUrl) throw new Error("Gauge did not return an audio upload URL.");
 
-    reportProgress(blob.size, blob.size, plan.length);
     const putRes = await fetchWithBackoff(presignedUrl, {
       method: "PUT",
       headers: { "Content-Type": AUDIO_CONTENT_TYPE },
       body: blob,
     });
-    if (!putRes.ok) throw new Error(`audio PUT failed (${putRes.status})`);
+    if (!putRes.ok) throw new Error(`Audio upload failed (${putRes.status}).`);
 
-    const analyzeRes = await fetchWithBackoff(buildAnalyzeEndpoint(), {
+    const analyzeRes = await fetchWithBackoff(buildAnalyzeEndpoint(origin), {
       method: "POST",
       headers: buildBearerHeaders(apiKey),
       body: JSON.stringify({ blobUrl, filename, meetingTitle, transcript }),
     });
     if (!analyzeRes.ok) {
-      console.warn(`[Gauge:offscreen] /api/analyze failed (${analyzeRes.status}), attempting direct call persistence fallback`);
-      try {
-        const fallbackRes = await fetch(`${getCachedAppOrigin()}/api/calls`, {
-          method: "POST",
-          headers: buildBearerHeaders(apiKey),
-          body: JSON.stringify({
-            filename,
-            transcript: transcript || `Call recorded (${filename}). Audio URL: ${blobUrl}`,
-            duration: Math.floor((Date.now() - (startedAt || Date.now())) / 1000),
-            source: "extension",
-          }),
-        });
-        if (fallbackRes.ok) {
-          const fallbackData = await fallbackRes.json();
-          reportSavedCall({ ...fallbackData, analysisAvailable: false });
-          return;
-        }
-      } catch (fallbackErr) {
-        console.warn("[Gauge:offscreen] Fallback call persistence failed", fallbackErr);
-      }
-      throw new Error(
-        analyzeRes.status === 401 || analyzeRes.status === 403
-          ? "API key rejected by /api/analyze. Re-paste a fresh key."
-          : `analyze failed (${analyzeRes.status}). Audio is stored; retry Send from the side panel.`,
-      );
+      const quotaError = await readMinuteLimitError(analyzeRes);
+      const failure = await analyzeRes.json().catch(() => null);
+      throw new Error(quotaError || failure?.error || `Analysis failed (${analyzeRes.status}).`);
     }
-    reportSavedCall(await analyzeRes.json());
+
+    const analysis = await analyzeRes.json();
+    const { callId, callUrl, analysisAvailable } = resolveFinalizeCall(analysis, origin);
+    if (!callId) throw new Error("The server did not confirm a saved call.");
+    URL.revokeObjectURL(lastDownloadUrl);
+    lastDownloadUrl = null;
+    pendingAudio = null;
+    send({
+      type: MESSAGE_TYPES.OFFSCREEN_DONE,
+      id: callId,
+      callUrl,
+      meetingTitle,
+      analysisAvailable,
+      summary: analysisAvailable ? analysis.summary || "" : "",
+      actionItems: analysisAvailable ? analysis.actionItems || [] : [],
+      healthScore: analysisAvailable ? analysis.healthScore ?? null : null,
+    });
   } catch (error) {
-    console.warn("[Gauge:offscreen] Upload error; retaining audio for download fallback", error);
     send({
       type: MESSAGE_TYPES.OFFSCREEN_ERROR,
       message: error?.message || "Upload failed",
@@ -470,24 +400,9 @@ async function finalizeUpload() {
       downloadUrl: lastDownloadUrl,
       filename,
     });
+  } finally {
+    uploading = false;
   }
-}
-
-function reportSavedCall(result) {
-  const { callId, callUrl, analysisAvailable } = resolveFinalizeCall(result);
-  if (!callId) throw new Error("The server did not confirm a saved call.");
-
-  slices = [];
-  send({
-    type: MESSAGE_TYPES.OFFSCREEN_DONE,
-    id: callId,
-    callUrl,
-    meetingTitle,
-    analysisAvailable,
-    summary: analysisAvailable ? result.summary || "" : "",
-    actionItems: analysisAvailable ? result.actionItems || [] : [],
-    healthScore: analysisAvailable ? result.healthScore ?? null : null,
-  });
 }
 
 if (hasChrome() && chrome.runtime?.onMessage) {
@@ -502,29 +417,19 @@ if (hasChrome() && chrome.runtime?.onMessage) {
       return true;
     }
     if (message.type === MESSAGE_TYPES.OFFSCREEN_STOP_AUDIO) {
-      stopCapture()
-        .then((result) => {
-          // finalizeUpload runs from the recorder onstop hook; for the
-          // empty case there is nothing to finalize.
-          if (result?.empty) finalizeUpload().catch(() => {});
-          sendResponse?.(result);
-        })
-        .catch((error) =>
-          sendResponse?.({ ok: false, error: error?.message || "stop failed" }),
-        );
+      stopCapture(message.transcript)
+        .then(sendResponse)
+        .catch((error) => sendResponse({ ok: false, error: error.message }));
       return true;
     }
     if (message.type === "OFFSCREEN_FORCE_FINALIZE") {
-      if (recording) {
-        stopCapture()
-          .then(() => sendResponse?.({ ok: true }))
-          .catch((e) => sendResponse?.({ ok: false, error: e?.message }));
+      if (!pendingAudio || uploading || recording) {
+        sendResponse({ ok: false, error: "No recording is ready to retry." });
       } else {
-        finalizeUpload()
-          .then(() => sendResponse?.({ ok: true }))
-          .catch((e) => sendResponse?.({ ok: false, error: e?.message }));
+        void uploadAudio();
+        sendResponse({ ok: true });
       }
-      return true;
+      return false;
     }
     return false;
   });

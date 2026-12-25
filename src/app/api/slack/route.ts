@@ -4,6 +4,7 @@ import { auth } from "@clerk/nextjs/server";
 import { getUserByClerkId } from "@/lib/get-user";
 import { SlackService } from "@/services/slack";
 import { canAccessCall } from "@/lib/call-access";
+import { checkFeatureAccess } from "@/lib/entitlements";
 
 export async function POST(req: NextRequest) {
   try {
@@ -17,6 +18,17 @@ export async function POST(req: NextRequest) {
     }
 
     const user = await getUserByClerkId(userId);
+
+    // Manual Slack push is a paid-plan feature (slack_integration); gate
+    // before touching the call so Free users cannot push at all.
+    const gate = await checkFeatureAccess(userId, "slack_integration");
+    if (!gate.allowed) {
+      return NextResponse.json(
+        { error: gate.reason ?? "Slack integration requires a paid plan", upgradeUrl: gate.upgradeUrl },
+        { status: 403 },
+      );
+    }
+
     const teamId = user.teamId || "";
 
     const call = await prisma.call.findUnique({

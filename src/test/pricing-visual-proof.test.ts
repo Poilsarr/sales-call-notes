@@ -97,7 +97,7 @@ describe("pricing switching section has a migration visual", () => {
 describe("pricing auth-gate hrefs stay byte-identical", () => {
   it("keeps /sign-up redirect, /welcome success, and sales mailto", () => {
     const src = read(PRICING_CLIENT);
-    expect(src).toMatch("window.location.href = `/sign-up?redirect=/pricing`");
+    expect(src).toMatch("window.location.href = `/sign-up?redirect_url=/pricing`");
     expect(src).toMatch(/successUrl: `\$\{window\.location\.origin\}\/welcome`/);
     expect(src).toMatch(
       "mailto:sales@usegauge.com?subject=Enterprise%20Plan%20Inquiry"

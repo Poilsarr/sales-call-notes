@@ -7,6 +7,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import SiteFooter from "@/components/site-footer";
 import SupportChatbot from "@/components/support-chatbot";
 import GaugePostHogProvider from "@/components/posthog-provider";
+import { AuthGateProvider } from "@/components/auth-gate-provider";
 import { productJsonLd } from "@/lib/seo";
 import { CommandMenu } from "@/components/ui/command-menu";
 import "./globals.css";
@@ -117,10 +118,23 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <a href="#main" className="skip-link">
           Skip to content
         </a>
-        <CommandMenu />
-        <ClerkProvider signInUrl="/sign-in" signUpUrl="/sign-up" afterSignUpUrl="/app" afterSignInUrl="/app">
-          <GaugePostHogProvider>{children}</GaugePostHogProvider>
-          <SiteFooter />
+        <ClerkProvider
+          signInUrl="/sign-in"
+          signUpUrl="/sign-up"
+          signInFallbackRedirectUrl="/app"
+          signUpFallbackRedirectUrl="/app"
+          appearance={{
+            layout: {
+              socialButtonsPlacement: "top",
+              socialButtonsVariant: "blockButton",
+            },
+          }}
+        >
+          <AuthGateProvider>
+            <CommandMenu />
+            <GaugePostHogProvider>{children}</GaugePostHogProvider>
+            <SiteFooter />
+          </AuthGateProvider>
           <SupportChatbot />
           <Analytics />
           <SpeedInsights />

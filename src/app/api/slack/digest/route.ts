@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { auth } from "@clerk/nextjs/server";
 import { getUserByClerkId } from "@/lib/get-user";
 import { canAccessCall } from "@/lib/call-access";
+import { getPlan, hasFeature } from "@/lib/plans";
 import { postMeetingDigest } from "@/services/meeting-digest";
 
 /**
@@ -25,6 +26,14 @@ export async function POST(req: NextRequest) {
     }
 
     const user = await getUserByClerkId(userId);
+    const planCfg = getPlan(user.plan ?? "free");
+    if (!hasFeature(planCfg, "slack_integration")) {
+      return NextResponse.json(
+        { error: "Slack integration requires a paid plan", upgradeUrl: "/pricing" },
+        { status: 403 },
+      );
+    }
+
     const teamId = user.teamId || "";
     if (!teamId) {
       return NextResponse.json({ error: "team workspace required" }, { status: 400 });

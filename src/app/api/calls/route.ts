@@ -5,6 +5,9 @@ import prisma from '@/lib/prisma';
 import { getUserByClerkId } from '@/lib/get-user';
 import { cacheGet, cacheSet, makeCacheKey } from '@/lib/cache';
 import { resolveRequestUser } from '@/lib/resolve-request-user';
+import { getPlan } from '@/lib/plans';
+import { enforceCallRetention, estimateDurationSecondsFromTranscript } from '@/services/call-retention';
+import { CallQuotaExceeded, createMeteredCall } from '@/services/call-quota';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -141,19 +144,26 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'transcript required' }, { status: 400 });
     }
 
-    const call = await prisma.call.create({
-      data: {
-        userId: user.id,
-        teamId: user.teamId,
-        sharedWithTeam: Boolean(user.teamId),
-        filename,
-        transcript,
-        summary: transcript.slice(0, 500),
-        duration: duration ?? null,
-        source,
-        audioUrl,
-      },
+    const plan = getPlan(user.plan ?? 'free');
+    const call = await createMeteredCall(plan, {
+      userId: user.id,
+      teamId: user.teamId,
+      sharedWithTeam: Boolean(user.teamId),
+      filename,
+      transcript,
+      summary: transcript.slice(0, 500),
+      duration: duration || estimateDurationSecondsFromTranscript(transcript),
+      source,
+      audioUrl,
     });
+
+    // Rolling retention (D-QUOTA B): never block on count — sweep overflow
+    // to archived after creation so the newest calls stay visible.
+    try {
+      await enforceCallRetention(user.id, plan.tier);
+    } catch (retentionErr) {
+      console.warn('Call retention enforcement failed (non-fatal):', retentionErr);
+    }
 
     return NextResponse.json(
       {
@@ -166,6 +176,9 @@ export async function POST(req: Request) {
       { status: 201 },
     );
   } catch (error) {
+    if (error instanceof CallQuotaExceeded) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 429 });
+    }
     const message = error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json({ error: `Failed to save call: ${message}` }, { status: 500 });
   }

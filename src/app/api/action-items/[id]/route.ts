@@ -4,6 +4,7 @@ import prisma from '@/lib/prisma';
 import { z } from 'zod';
 import { getUserByClerkId } from '@/lib/get-user';
 import { logAuditAction } from '@/lib/audit-logger';
+import { canManageCall } from '@/lib/call-access';
 
 const updateActionItemSchema = z.object({
   task: z.string().min(1).max(500).optional(),
@@ -20,7 +21,12 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const user = await getUserByClerkId(userId);
-    const body = await req.json();
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
 
     const parsed = updateActionItemSchema.safeParse(body);
     if (!parsed.success) {
@@ -32,14 +38,18 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
     const existing = await prisma.actionItem.findUnique({
       where: { id },
-      include: { call: { select: { userId: true, teamId: true } } },
+      include: { call: { select: { userId: true, teamId: true, sharedWithTeam: true } } },
     });
 
     if (!existing) {
       return NextResponse.json({ error: 'Action item not found' }, { status: 404 });
     }
 
-    if (existing.call.userId !== user.id) {
+    const canEdit =
+      existing.call.userId === user.id ||
+      (existing.call.sharedWithTeam &&
+        canManageCall({ id: user.id, teamId: user.teamId, teamRole: user.teamRole }, existing.call));
+    if (!canEdit) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
@@ -81,14 +91,18 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 
     const existing = await prisma.actionItem.findUnique({
       where: { id },
-      include: { call: { select: { userId: true, teamId: true } } },
+      include: { call: { select: { userId: true, teamId: true, sharedWithTeam: true } } },
     });
 
     if (!existing) {
       return NextResponse.json({ error: 'Action item not found' }, { status: 404 });
     }
 
-    if (existing.call.userId !== user.id) {
+    const canDelete =
+      existing.call.userId === user.id ||
+      (existing.call.sharedWithTeam &&
+        canManageCall({ id: user.id, teamId: user.teamId, teamRole: user.teamRole }, existing.call));
+    if (!canDelete) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 

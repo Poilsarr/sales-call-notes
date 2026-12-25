@@ -32,7 +32,10 @@ interface CallData {
   isPublic: boolean;
   assignee: TeamMember | null;
   owner: TeamMember;
+  hasAudio?: boolean;
   audioUrl?: string | null;
+  crmSynced?: boolean;
+  crmProvider?: string | null;
   comments: CollaborationComment[];
   canManageCollaboration: boolean;
   analytics?: {
@@ -63,10 +66,14 @@ export default function CallDetailPage({ params }: { params: Promise<{ id: strin
   const [savingSettings, setSavingSettings] = useState(false);
   const [syncingCrm, setSyncingCrm] = useState(false);
   const [crmProvider, setCrmProvider] = useState<CrmProvider>('hubspot');
+  const [availableCrmProviders, setAvailableCrmProviders] = useState<CrmProvider[]>([]);
   const [playing, setPlaying] = useState(false);
   const transcriptViewerRef = useRef<TranscriptViewerHandle>(null);
 
-  const audioSrc = useMemo(() => (data?.audioUrl ? `/api/calls/${data.id}/audio` : null), [data]);
+  const audioSrc = useMemo(
+    () => (data?.hasAudio || data?.audioUrl ? `/api/calls/${data.id}/audio` : null),
+    [data],
+  );
 
   useEffect(() => {
     async function fetchCall() {
@@ -86,10 +93,26 @@ export default function CallDetailPage({ params }: { params: Promise<{ id: strin
         // endpoint still owns the real auth/config gate, and hubspot is
         // the fallback if integrations can't be read.
         const integrations = await integrationsRes.json().catch(() => null);
-        const configuredProvider = CRM_PROVIDERS.find(
+        const connectedList = CRM_PROVIDERS.filter(
+          (p) => integrations?.integrations?.[p]?.connected,
+        );
+        const configuredList = CRM_PROVIDERS.filter(
           (p) => integrations?.configuredProviders?.[p],
         );
-        if (configuredProvider) setCrmProvider(configuredProvider);
+        const availableProviders = connectedList.length > 0 ? connectedList : configuredList;
+        setAvailableCrmProviders(availableProviders);
+
+        const existingCallProvider =
+          call.crmProvider === 'hubspot' ||
+          call.crmProvider === 'salesforce' ||
+          call.crmProvider === 'teams'
+            ? (call.crmProvider as CrmProvider)
+            : null;
+        if (existingCallProvider) {
+          setCrmProvider(existingCallProvider);
+        } else if (availableProviders.length > 0) {
+          setCrmProvider(availableProviders[0]);
+        }
 
         setData({
           id: call.id,
@@ -103,7 +126,10 @@ export default function CallDetailPage({ params }: { params: Promise<{ id: strin
           isPublic: call.isPublic || false,
           assignee: call.assignee || null,
           owner: call.user,
+          hasAudio: Boolean(call.hasAudio ?? call.audioUrl),
           audioUrl: call.audioUrl || null,
+          crmSynced: Boolean(call.crmSynced),
+          crmProvider: call.crmProvider ?? null,
           comments: call.comments || [],
           canManageCollaboration: call.canManageCollaboration || false,
           analytics: call.analytics || null,
@@ -175,6 +201,11 @@ export default function CallDetailPage({ params }: { params: Promise<{ id: strin
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `Sync failed (${res.status})`);
+      setData((current) =>
+        current
+          ? { ...current, crmSynced: true, crmProvider }
+          : current,
+      );
       toast.success(body.message || 'Call synced to CRM');
       return true;
     } catch (err) {
@@ -315,22 +346,44 @@ export default function CallDetailPage({ params }: { params: Promise<{ id: strin
             onSave={renameCall}
           />
         </div>
-        <button
-          onClick={() => void syncToCrm()}
-          disabled={syncingCrm}
-          title="Sync this call's notes and transcript to your connected CRM (admins only)"
-          className="inline-flex items-center gap-2 rounded-full bg-zinc-900/70 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800 transition-colors disabled:opacity-50"
-        >
-          <RefreshCw className={syncingCrm ? 'w-4 h-4 animate-spin' : 'w-4 h-4'} />
-          {syncingCrm ? 'Syncing...' : 'Sync to CRM'}
-        </button>
+        <div className="flex items-center gap-2">
+          {data.crmSynced && (
+            <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 text-xs font-medium text-emerald-300">
+              Synced{data.crmProvider ? ` · ${data.crmProvider}` : ''}
+            </span>
+          )}
+          {availableCrmProviders.length > 1 && (
+            <select
+              aria-label="CRM provider"
+              value={crmProvider}
+              onChange={(e) => setCrmProvider(e.target.value as CrmProvider)}
+              disabled={syncingCrm}
+              className="rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-zinc-600"
+            >
+              {availableCrmProviders.map((provider) => (
+                <option key={provider} value={provider}>
+                  {provider === 'hubspot' ? 'HubSpot' : provider === 'salesforce' ? 'Salesforce' : 'Teams'}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            onClick={() => void syncToCrm()}
+            disabled={syncingCrm}
+            title="Sync this call's notes and transcript to your connected CRM (admins only)"
+            className="inline-flex items-center gap-2 rounded-full bg-zinc-900/70 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={syncingCrm ? 'w-4 h-4 animate-spin' : 'w-4 h-4'} />
+            {syncingCrm ? 'Syncing...' : 'Sync to CRM'}
+          </button>
+        </div>
       </div>
       <div className="grid grid-cols-1 xl:grid-cols-[0.95fr_0.95fr_0.7fr] gap-6 xl:h-[calc(100vh-12rem)] xl:min-h-0">
       <div className="doppel-outer-dark xl:min-h-0 xl:h-full xl:overflow-hidden">
         <div className="doppel-inner-dark p-6 xl:h-full xl:min-h-0 overflow-hidden flex flex-col">
           <div className="flex items-center justify-between gap-3 mb-4">
             <h2 className="text-lg font-medium text-white">Transcript</h2>
-            {data.audioUrl && audioSrc && (
+            {audioSrc && (
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setPlaying(!playing)}
@@ -351,7 +404,7 @@ export default function CallDetailPage({ params }: { params: Promise<{ id: strin
               </div>
             )}
           </div>
-          {data.audioUrl && audioSrc && playing && (
+          {audioSrc && playing && (
             <audio
               src={audioSrc}
               controls

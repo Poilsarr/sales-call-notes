@@ -8,12 +8,21 @@ import { CheckCircle, ArrowRight, Loader2, AlertTriangle, RefreshCw } from "luci
 const MAX_RETRIES = 8;
 const BASE_DELAY_MS = 1500;
 
-async function syncSubscription(): Promise<{ synced: boolean; plan?: string; message?: string; error?: string }> {
+async function syncSubscription(): Promise<{
+  synced: boolean;
+  unauthorized?: boolean;
+  plan?: string;
+  message?: string;
+  error?: string;
+}> {
   const r = await fetch("/api/billing/sync", {
     method: "POST",
   });
-  const data = await r.json();
-  return data;
+  if (r.status === 401) {
+    return { synced: false, unauthorized: true };
+  }
+  const data = await r.json().catch(() => ({}));
+  return { synced: Boolean(data?.synced), ...data };
 }
 
 export default function WelcomePage() {
@@ -34,6 +43,17 @@ export default function WelcomePage() {
     }
   }, [isLoaded, user]);
 
+  const scheduleRedirect = () => {
+    if (redirectTimerRef.current) {
+      clearTimeout(redirectTimerRef.current);
+    }
+    redirectTimerRef.current = setTimeout(() => {
+      if (!cancelled.current) {
+        window.location.href = "/app/intelligence";
+      }
+    }, 3000);
+  };
+
   useEffect(() => {
     if (!isLoaded || !user) return;
 
@@ -48,14 +68,15 @@ export default function WelcomePage() {
           const data = await syncSubscription();
           if (cancelled.current) return;
 
+          if (data.unauthorized) {
+            window.location.href = `/sign-in?redirect_url=${encodeURIComponent("/welcome")}`;
+            return;
+          }
+
           if (data.synced) {
             setPlan(data.plan!);
             setStatus("success");
-            redirectTimerRef.current = setTimeout(() => {
-              if (!cancelled.current) {
-                window.location.href = "/app/intelligence";
-              }
-            }, 3000);
+            scheduleRedirect();
             return;
           }
 
@@ -92,12 +113,14 @@ export default function WelcomePage() {
     setManualSyncing(true);
     try {
       const data = await syncSubscription();
+      if (data.unauthorized) {
+        window.location.href = `/sign-in?redirect_url=${encodeURIComponent("/welcome")}`;
+        return;
+      }
       if (data.synced) {
         setPlan(data.plan!);
         setStatus("success");
-        setTimeout(() => {
-          window.location.href = "/app/intelligence";
-        }, 3000);
+        scheduleRedirect();
       } else {
         setErrorMsg(data.message || "No active subscription found yet.");
       }
@@ -173,13 +196,13 @@ export default function WelcomePage() {
               <h1 className="text-[clamp(1.75rem,4vw,2.5rem)] font-medium leading-[1.1] tracking-[-0.02em] mb-3">
                 Subscription confirmation pending
               </h1>
-              <p className="text-gray-500 text-[14px] mb-2">
+              <p className="text-gray-600 text-[14px] mb-2">
                 Gauge is waiting for Paddle to confirm your subscription.
               </p>
-              <p className="text-gray-400 text-[13px] mb-1 font-mono text-xs">
+              <p className="text-gray-600 text-[13px] mb-1 font-mono text-xs">
                 {errorMsg}
               </p>
-              <p className="text-gray-400 text-[13px] mb-8">
+              <p className="text-gray-500 text-[13px] mb-8">
                 Click <strong>Retry sync</strong> to check again, or view your current plan in Billing.
               </p>
               <div className="flex items-center justify-center gap-3 flex-wrap">

@@ -40,6 +40,18 @@ const mockCall = {
 
 function mockCrmResponses() {
   mockFetch.mockImplementation((url: string) => {
+    if (url.includes("/query")) {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ records: [] }),
+      });
+    }
+    if (url.includes("/sobjects/OpportunityContactRole")) {
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ id: "sf-role-1", success: true }),
+      });
+    }
     if (url.includes("/sobjects/Contact")) {
       return Promise.resolve({
         ok: true,
@@ -197,6 +209,9 @@ describe("SalesforceService", () => {
     });
 
     mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/query")) {
+        return Promise.resolve({ ok: true, json: async () => ({ records: [] }) });
+      }
       if (url.includes("/sobjects/Contact")) {
         return Promise.resolve({ ok: true, json: async () => ({ id: "sf-contact-1" }) });
       }
@@ -235,5 +250,121 @@ describe("SalesforceService", () => {
       expect.stringContaining("/services/oauth2/token"),
       expect.anything(),
     );
+  });
+
+  it("reuses an existing Contact returned by SOQL search-before-create", async () => {
+    const futureExpiry = new Date(Date.now() + 3600000).toISOString();
+    mockFindFirst.mockResolvedValue({
+      id: "int-1",
+      teamId: "team-1",
+      provider: "salesforce",
+      enabled: true,
+      config: JSON.stringify({
+        accessToken: "valid-token",
+        refreshToken: "refresh-token",
+        expiresAt: futureExpiry,
+        instanceUrl: "https://example.my.salesforce.com",
+      }),
+    });
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/query")) {
+        const q = new URL(url).searchParams.get("q") || "";
+        if (q.includes("FROM Contact")) {
+          return Promise.resolve({ ok: true, json: async () => ({ records: [{ Id: "sf-existing-contact" }] }) });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({ records: [] }) });
+      }
+      if (url.includes("/sobjects/Opportunity")) {
+        return Promise.resolve({ ok: true, json: async () => ({ id: "sf-opp-1" }) });
+      }
+      if (url.includes("/sobjects/OpportunityContactRole")) {
+        return Promise.resolve({ ok: true, json: async () => ({ id: "sf-role-1" }) });
+      }
+      if (url.includes("/sobjects/Task")) {
+        return Promise.resolve({ ok: true, json: async () => ({ id: "sf-task-1" }) });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    const service = new SalesforceService("team-1", "https://example.my.salesforce.com");
+    await expect(service.syncCall(mockCall)).resolves.toEqual({
+      contactId: "sf-existing-contact",
+      opportunityId: "sf-opp-1",
+    });
+    expect(mockFetch.mock.calls.some((c: any[]) => String(c[0]).includes("/sobjects/Contact"))).toBe(false);
+  });
+
+  it("forces a refresh and retries once on a provider 401", async () => {
+    const futureExpiry = new Date(Date.now() + 3600000).toISOString();
+    mockFindFirst.mockResolvedValue({
+      id: "int-1",
+      teamId: "team-1",
+      provider: "salesforce",
+      enabled: true,
+      config: JSON.stringify({
+        accessToken: "stale-token",
+        refreshToken: "refresh-token",
+        expiresAt: futureExpiry,
+        instanceUrl: "https://example.my.salesforce.com",
+      }),
+    });
+    const seen: string[] = [];
+    mockFetch.mockImplementation((url: string, init?: any) => {
+      if (url.includes("/services/oauth2/token")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ access_token: "fresh-token", instance_url: "https://example.my.salesforce.com" }),
+        });
+      }
+      const auth = init?.headers?.Authorization as string;
+      seen.push(auth);
+      if (auth === "Bearer stale-token") {
+        return Promise.resolve({ ok: false, status: 401, json: async () => ([]) });
+      }
+      if (url.includes("/query")) return Promise.resolve({ ok: true, json: async () => ({ records: [] }) });
+      if (url.includes("/sobjects/OpportunityContactRole")) return Promise.resolve({ ok: true, json: async () => ({ id: "sf-role-1" }) });
+      if (url.includes("/sobjects/Contact")) return Promise.resolve({ ok: true, json: async () => ({ id: "sf-contact-1" }) });
+      if (url.includes("/sobjects/Opportunity")) return Promise.resolve({ ok: true, json: async () => ({ id: "sf-opp-1" }) });
+      if (url.includes("/sobjects/Task")) return Promise.resolve({ ok: true, json: async () => ({ id: "sf-task-1" }) });
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    const service = new SalesforceService("team-1", "https://example.my.salesforce.com");
+    await expect(service.syncCall(mockCall)).resolves.toEqual({
+      contactId: "sf-contact-1",
+      opportunityId: "sf-opp-1",
+    });
+    expect(seen[0]).toBe("Bearer stale-token");
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen.slice(1).every((auth) => auth === "Bearer fresh-token")).toBe(true);
+    expect(mockFetch.mock.calls.filter((c: any[]) => String(c[0]).includes("/services/oauth2/token"))).toHaveLength(1);
+  });
+
+  it("throws a reconnect error when the forced refresh fails after a 401", async () => {
+    const futureExpiry = new Date(Date.now() + 3600000).toISOString();
+    mockFindFirst.mockResolvedValue({
+      id: "int-1",
+      teamId: "team-1",
+      provider: "salesforce",
+      enabled: true,
+      config: JSON.stringify({
+        accessToken: "stale-token",
+        refreshToken: "refresh-token",
+        expiresAt: futureExpiry,
+        instanceUrl: "https://example.my.salesforce.com",
+      }),
+    });
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/services/oauth2/token")) {
+        return Promise.resolve({ ok: false, status: 400, json: async () => ({ error: "invalid_grant" }) });
+      }
+      return Promise.resolve({ ok: false, status: 401, json: async () => ([]) });
+    });
+
+    const service = new SalesforceService("team-1", "https://example.my.salesforce.com");
+    await expect(service.syncCall(mockCall)).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining("Salesforce not connected"),
+    });
   });
 });

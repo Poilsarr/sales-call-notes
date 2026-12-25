@@ -28,6 +28,7 @@ export const TIER_DEFINITIONS: Omit<Tier, "priceId">[] = [
     description: "Perfect for solo SDRs getting started.",
     features: [
       "300 transcription minutes/mo",
+      "5 calls kept (older archived, restorable)",
       "AI summaries & action items",
       "Speaker identification",
       "Basic search & history",

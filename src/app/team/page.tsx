@@ -215,7 +215,7 @@ export default function TeamPage() {
   };
 
   const currentUserMember = members.find((m) => m.email === user?.primaryEmailAddress?.toString());
-  const isAdmin = currentUserMember?.teamRole === "ADMIN";
+  const isAdmin = currentUserMember?.teamRole === "ADMIN" || currentUserMember?.teamRole === "OWNER";
   const otherMembers = members.filter((m) => m.email !== user?.primaryEmailAddress?.toString());
 
   if (loading) {
@@ -501,14 +501,14 @@ function MemberRow({
         <div className="min-w-0">
           <div className="text-sm font-medium text-white flex items-center gap-2">
             <span className="truncate">{member.name || "Unnamed"}</span>
-            {member.teamRole === "ADMIN" && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
+            {(member.teamRole === "ADMIN" || member.teamRole === "OWNER") && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
             {isCurrentUser && <span className="text-[10px] text-white/30 shrink-0">(you)</span>}
           </div>
           <div className="text-[11px] text-white/40 truncate">{member.email}</div>
         </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">
-        <Badge variant={member.teamRole === "ADMIN" ? "warning" : "default"}>{member.teamRole}</Badge>
+        <Badge variant={member.teamRole === "ADMIN" || member.teamRole === "OWNER" ? "warning" : "default"}>{member.teamRole}</Badge>
         {isAdmin && !isCurrentUser && (
           <button
             onClick={() => onRemove(member.id)}

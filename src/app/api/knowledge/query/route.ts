@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { getUserByClerkId } from "@/lib/get-user";
 import { rateLimit } from "@/lib/rate-limit";
 
 const QuerySchema = z.object({
@@ -11,11 +12,14 @@ const QuerySchema = z.object({
 });
 
 export async function GET(req: Request) {
-  const { userId } = await auth();
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { userId: clerkUserId } = await auth();
+  if (!clerkUserId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const rl = await rateLimit({ key: `kg:query:${userId}`, limit: 60, windowSec: 60 });
+  const rl = await rateLimit({ key: `kg:query:${clerkUserId}`, limit: 60, windowSec: 60 });
   if (!rl.success) return NextResponse.json({ error: "Rate limited" }, { status: 429 });
+
+  const user = await getUserByClerkId(clerkUserId);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const url = new URL(req.url);
   const parsed = QuerySchema.safeParse({
@@ -33,7 +37,7 @@ export async function GET(req: Request) {
   const [entities, relations] = await Promise.all([
     prisma.knowledgeEntity.findMany({
       where: {
-        userId,
+        userId: user.id,
         ...(type ? { type } : {}),
         value: { contains: needle, mode: "insensitive" },
       },
@@ -42,7 +46,7 @@ export async function GET(req: Request) {
     }),
     prisma.knowledgeRelation.findMany({
       where: {
-        userId,
+        userId: user.id,
         relation: { contains: needle, mode: "insensitive" },
       },
       take: limit,

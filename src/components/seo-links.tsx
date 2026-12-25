@@ -38,6 +38,7 @@ export function SeoLinks() {
               <li key={l.href}>
                 <Link
                   href={l.href}
+                  prefetch={false}
                   className="text-[13px] text-gray-600 hover:text-gray-900 hover:underline underline-offset-2"
                 >
                   {l.label}

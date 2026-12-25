@@ -33,7 +33,9 @@ export async function POST(req: Request) {
     }
 
     const user = await getUserByClerkId(userId);
-    if (user.paddleSubscriptionId && user.subscriptionStatus !== "canceled") {
+    const statusAllowsNewCheckout = !user.paddleSubscriptionId ||
+      ["canceled", "refunded", "paused"].includes(user.subscriptionStatus ?? "");
+    if (!statusAllowsNewCheckout) {
       return NextResponse.json({
         error: "This account already has a subscription. Manage it from Billing.",
         manageSubscription: true,

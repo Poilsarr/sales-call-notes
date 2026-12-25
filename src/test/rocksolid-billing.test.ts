@@ -98,36 +98,41 @@ beforeEach(() => {
 });
 
 describe("ROCKSOLID billing usage count (DB id, not Clerk id)", () => {
-  it("GET counts calls by the resolved DB user id", async () => {
+  it("GET counts VISIBLE (non-archived) calls by DB user id (D-QUOTA B), minutes stay monthly", async () => {
     h.auth.mockResolvedValue({ userId: "clerk_1" });
     h.getUserByClerkId.mockResolvedValue({ id: "db_1", plan: "FREE", teamId: null });
-    h.prisma.call.count.mockResolvedValue(7);
+    h.prisma.call.count.mockResolvedValue(5);
     h.prisma.call.aggregate.mockResolvedValue({ _sum: { duration: 600 } });
 
     const res = await billingGET(req({}) as any);
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body.usage).toBe(7);
+    expect(body.usage).toBe(5);
+    expect(body.visibleCount).toBe(5);
     expect(body.minuteUsage).toBe(10);
+    expect(body.limit).toBe(5);
     expect(h.prisma.call.count).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ userId: "db_1" }) }),
+      expect.objectContaining({ where: { userId: "db_1", archived: false } }),
+    );
+    expect(h.prisma.call.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: "db_1",
+          createdAt: { gte: expect.any(Date) },
+        }),
+      }),
     );
   });
 
-  it("checkFeatureAccess(upload_audio) derives usage server-side by DB id", async () => {
+  it("checkFeatureAccess(upload_audio) NEVER hard-blocks on call count (D-QUOTA B)", async () => {
     h.getUserByClerkId.mockResolvedValue({ id: "db_1", plan: "FREE" });
-    h.prisma.call.count.mockResolvedValue(5); // free limit is 5
+    h.prisma.call.count.mockResolvedValue(99); // way over the kept limit
 
-    const denied = await checkFeatureAccess("clerk_1", "upload_audio");
-    expect(denied.allowed).toBe(false);
-    expect(h.prisma.call.count).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ userId: "db_1" }) }),
-    );
-
-    h.prisma.call.count.mockResolvedValue(3);
     const allowed = await checkFeatureAccess("clerk_1", "upload_audio");
     expect(allowed.allowed).toBe(true);
+    // Count is not consulted as a gate anymore (retention archives instead).
+    expect(h.prisma.call.count).not.toHaveBeenCalled();
   });
 });
 

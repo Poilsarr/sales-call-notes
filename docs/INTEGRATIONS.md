@@ -18,19 +18,31 @@ integrations API short-circuits to a dev sandbox so the Connect button
 stays clickable. See [Dev Sandbox Mode](#dev-sandbox-mode) at the bottom
 of this document.
 
-## Production redirect URI
+## Production redirect URIs
 
-All three providers share the same redirect target:
+HubSpot and Salesforce use the `/integrations` page callback target
+(the page handles `?code=...&state=provider` and POSTs the code to
+`/api/integrations`):
 
 ```
-https://usegauge.vercel.app/integrations
+https://www.havegauge.in/integrations
 ```
 
-The `/integrations` page handles the `?code=...&state=provider` callback
-that each platform sends back, then POSTs the code to
-`/api/integrations` for token exchange. Local dev uses
-`http://localhost:3000/integrations` (or whatever `NEXT_PUBLIC_APP_URL`
-is set to).
+Microsoft Teams uses its dedicated callback route:
+
+```
+https://www.havegauge.in/api/integrations/teams/callback
+```
+
+Local dev uses `http://localhost:3000/integrations` for HubSpot and
+Salesforce and
+`http://localhost:3000/api/integrations/teams/callback` for Teams (or
+whatever `NEXT_PUBLIC_APP_URL` is set to).
+
+Optional overrides: `HUBSPOT_REDIRECT_URI` (HubSpot) and
+`TEAMS_REDIRECT_URI` (Teams). Teams OAuth is served by the dedicated
+`/api/integrations/teams/connect` → `/api/integrations/teams/callback`
+flow; the unified `/api/integrations` POST returns 400 for Teams codes.
 
 ---
 
@@ -55,23 +67,21 @@ card on `/integrations`.**
    - **Logo**: optional, but required before public listing.
 
 4. Switch to the **Auth** tab and configure:
-   - **Redirect URL**: `https://usegauge.vercel.app/integrations`
+   - **Redirect URL**: `https://www.havegauge.in/integrations`
      (add a second entry with `http://localhost:3000/integrations` for
-     local dev).
+     local dev). To use a different HubSpot redirect target, set
+     `HUBSPOT_REDIRECT_URI` to the exact registered URL.
    - **Token URL**: leave the default
      `https://api.hubapi.com/oauth/v1/token`.
    - **Authorization URL**: leave the default
      `https://app.hubspot.com/oauth/authorize`.
 
-5. On the **Scopes** tab, enable exactly these four scopes:
+5. On the **Scopes** tab, enable exactly these five scopes:
    - `crm.objects.contacts.read`
    - `crm.objects.contacts.write`
    - `crm.objects.deals.read`
    - `crm.objects.deals.write`
-
-   (Gauge only writes to the `note` association on deals, so
-   `crm.objects.notes.write` is requested at runtime by the API
-   handler but does not need to be pre-checked here.)
+   - `crm.objects.notes.write`
 
 6. Click **Create app** in the top right. HubSpot displays the
    **Client ID** and **Client Secret** exactly once - copy both.
@@ -96,7 +106,7 @@ card on `/integrations`.**
    - 400 `redirect_uri_mismatch` - the URL registered on the Auth tab
      does not exactly match the one Gauge sends. Watch for
      trailing slashes.
-   - 403 `MISSING_SCOPES` - one of the four scopes above is unchecked.
+   - 403 `MISSING_SCOPES` - one of the five scopes above is unchecked.
 
 ---
 
@@ -124,7 +134,7 @@ Salesforce card on `/integrations`.**
 
 4. Check **Enable OAuth Settings** and configure:
    - **Callback URL**:
-     `https://usegauge.vercel.app/integrations`
+     `https://www.havegauge.in/integrations`
      (add a second entry with `http://localhost:3000/integrations` for
      local dev; one URL per line).
    - **Selected OAuth Scopes** (move from "Available" to "Selected"):
@@ -154,11 +164,11 @@ Salesforce card on `/integrations`.**
    For sandbox orgs, also set:
 
    ```
-   SALESFORCE_LOGIN_URL=https://test.salesforce.com
+   SALESFORCE_AUTH_URL=https://test.salesforce.com
    ```
 
    Production orgs default to `https://login.salesforce.com`, which is
-   the value hardcoded in the integrations route.
+   the value hardcoded in the integrations route and token refresh.
 
 7. **Test locally**: `npm run dev`, visit
    `http://localhost:3000/integrations`, click **Connect** on the
@@ -196,8 +206,11 @@ Planner tasks + calendar meetings).**
      most permissive option and is required if individual users will
      sign in with personal Microsoft accounts.
    - **Redirect URI**: select **Web** from the dropdown, then enter
-     `https://usegauge.vercel.app/integrations`. Add a second
-     entry with `http://localhost:3000/integrations` for local dev.
+     `https://www.havegauge.in/api/integrations/teams/callback`. Add a
+     second entry with
+     `http://localhost:3000/api/integrations/teams/callback` for local
+     dev. To use a different callback target, set `TEAMS_REDIRECT_URI`
+     to the exact registered URL.
 
 4. Click **Register**. On the app **Overview** page, copy the
    **Application (client) ID** - this is `TEAMS_CLIENT_ID`.
@@ -214,6 +227,7 @@ Planner tasks + calendar meetings).**
    - `User.Read` (required for /me resolution)
    - `Calendars.ReadWrite` (read + create meeting events)
    - `OnlineMeetings.ReadWrite` (create Teams meetings)
+   - `Tasks.ReadWrite` (create Planner tasks and save call notes)
    - `offline_access` (long-lived refresh tokens)
 
    Click **Add permissions**. On the API permissions page, click
@@ -231,6 +245,13 @@ Planner tasks + calendar meetings).**
 
    For multi-tenant apps leave `MICROSOFT_TENANT_ID` unset (defaults
    to `common`). For single-tenant apps set it to your tenant GUID.
+
+   Planner sync needs a Microsoft Planner plan ID, configured either:
+   - per workspace via `PATCH /api/integrations` with body
+     `{ "provider": "teams", "planId": "<planner plan id>" }` (requires
+     ADMIN + a plan with `crm_sync_teams`; the value is stored encrypted
+     on the Teams integration config and takes precedence), or
+   - globally via the optional `TEAMS_PLANNER_PLAN_ID` env var.
 
 8. **Test locally**: `npm run dev`, visit
    `http://localhost:3000/integrations`, click **Connect** on the

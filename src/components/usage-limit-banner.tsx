@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { X, AlertTriangle } from "lucide-react";
 
 const DISMISSED_KEY = "usage-upgrade-banner-dismissed";
@@ -24,13 +24,21 @@ export default function UsageLimitBanner({
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      setDismissed(localStorage.getItem(DISMISSED_KEY) === "true");
+      try {
+        setDismissed(localStorage.getItem(DISMISSED_KEY) === "true");
+      } catch {
+        setDismissed(false);
+      }
     }
   }, []);
 
   const handleDismiss = useCallback(() => {
     setDismissed(true);
-    localStorage.setItem(DISMISSED_KEY, "true");
+    try {
+      localStorage.setItem(DISMISSED_KEY, "true");
+    } catch {
+      // ignore storage errors in restricted contexts
+    }
   }, []);
 
   if (dismissed || !plan || plan.toLowerCase() !== "free") return null;
@@ -42,13 +50,41 @@ export default function UsageLimitBanner({
   const minutePct = minLimit > 0 ? minuteUsage / minLimit : 0;
 
   const threshold = 0.8;
-  const show = callPct >= threshold || minutePct >= threshold;
+  const callTriggered = callPct >= threshold;
+  const minuteTriggered = minutePct >= threshold;
 
-  if (!show) return null;
+  if (!callTriggered && !minuteTriggered) return null;
 
   const highestPct = Math.max(callPct, minutePct);
   const isNearLimit = highestPct >= 0.95;
-  const pctDisplay = Math.round(highestPct * 100);
+  const callPctDisplay = Math.round(callPct * 100);
+  const minutePctDisplay = Math.round(minutePct * 100);
+
+  let message: ReactNode;
+  let ctaLabel: string;
+
+  if (callTriggered && minuteTriggered) {
+    message = (
+      <>
+        You&apos;ve used <strong>{minutePctDisplay}%</strong> of your monthly minutes ({minuteUsage}/{minuteLimit} min) and kept <strong>{usage} of {limit}</strong> calls (older calls are archived).
+      </>
+    );
+    ctaLabel = "Upgrade plan";
+  } else if (minuteTriggered) {
+    message = (
+      <>
+        You&apos;ve used <strong>{minutePctDisplay}%</strong> of your monthly minutes ({minuteUsage}/{minuteLimit} min).
+      </>
+    );
+    ctaLabel = "Upgrade for more minutes";
+  } else {
+    message = (
+      <>
+        You&apos;ve kept <strong>{usage} of {limit}</strong> calls (<strong>{callPctDisplay}%</strong> of your Free kept-call cap — older calls are archived, not deleted).
+      </>
+    );
+    ctaLabel = "Upgrade for unlimited";
+  }
 
   return (
     <div
@@ -57,14 +93,14 @@ export default function UsageLimitBanner({
       }`}
     >
       <span className="flex items-center gap-2">
-        <AlertTriangle className="w-4 h-4" />
+        <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span>
-          You&apos;ve used <strong>{pctDisplay}%</strong> of your free monthly limit.
+          {message}
           <a
             href="/pricing"
             className="ml-2 underline font-semibold hover:opacity-80"
           >
-            Upgrade for unlimited
+            {ctaLabel}
           </a>
         </span>
       </span>
@@ -73,7 +109,7 @@ export default function UsageLimitBanner({
         className="p-1 hover:opacity-70 shrink-0 ml-4"
         aria-label="Dismiss usage banner"
       >
-        <X className="w-4 h-4" />
+        <X className="w-4 h-4" aria-hidden="true" />
       </button>
     </div>
   );

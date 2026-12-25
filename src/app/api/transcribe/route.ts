@@ -18,8 +18,77 @@ import {
 import prisma from "@/lib/prisma";
 import { AnalysisService } from "@/services/ai/analysis";
 import { getByokKeys } from "@/lib/byok-resolver";
+import { getPlan } from "@/lib/plans";
+import * as callRetention from "@/services/call-retention";
+import { assertCallQuota, CallQuotaExceeded, createMeteredCall } from "@/services/call-quota";
+
+function getOptionalFn<T extends object, K extends keyof T>(
+  mod: T,
+  key: K,
+): (T[K] extends (...args: any[]) => any ? T[K] : never) | null {
+  try {
+    const val = mod[key];
+    return typeof val === "function" ? (val as any) : null;
+  } catch {
+    return null;
+  }
+}
 
 export const maxDuration = 300;
+
+type CaptionSpeakerRecord = {
+  label: string;
+  duration: number;
+  segments: Array<{ speaker: string; start: number; end: number }>;
+};
+
+const CAPTION_SPEAKER_LINE_RE = /^([^:\n]{2,30}):\s*(.+)$/;
+// Captions carry no audio timestamps server-side; derive deterministic
+// segment durations from spoken word count (~150 wpm) instead of fabricating
+// audio-accurate timing.
+const CAPTION_WORDS_PER_SECOND = 2.5;
+
+/**
+ * Derive Speaker rows from `Name: text` caption transcript lines. Consecutive
+ * lines from the same speaker coalesce into one segment; a speaker who
+ * returns later gets another segment, mirroring analyze's speakerRecords
+ * shape (`label`, `duration`, `segments`). Returns [] for unlabeled text.
+ */
+function deriveCaptionSpeakerRecords(transcript: string): CaptionSpeakerRecord[] {
+  if (!transcript) return [];
+  const lines = transcript
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const records = new Map<string, CaptionSpeakerRecord>();
+  let cursorSec = 0;
+
+  for (const line of lines) {
+    const match = line.match(CAPTION_SPEAKER_LINE_RE);
+    const text = match ? match[2].trim() : line;
+    const words = text.split(/\s+/).filter(Boolean).length;
+    const seconds = Math.max(1, Math.round(words / CAPTION_WORDS_PER_SECOND));
+    const start = cursorSec;
+    cursorSec += seconds;
+    if (!match) continue;
+
+    const label = match[1].trim();
+    let record = records.get(label);
+    if (!record) {
+      record = { label, duration: 0, segments: [] };
+      records.set(label, record);
+    }
+    const last = record.segments[record.segments.length - 1];
+    if (last && last.end === start) {
+      last.end = cursorSec;
+    } else {
+      record.segments.push({ speaker: label, start, end: cursorSec });
+    }
+    record.duration += seconds;
+  }
+
+  return [...records.values()];
+}
 
 export async function POST(req: NextRequest) {
   const resolved = await resolveRequestUser(req, 'POST');
@@ -146,6 +215,18 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      const plan = getPlan(user.plan ?? "free");
+      const estimatedDurationSec = callRetention.estimateDurationSecondsFromTranscript(providedTranscript);
+      try {
+        await assertCallQuota(user.id, plan, estimatedDurationSec);
+      } catch (error) {
+        if (captionSessionKey && error instanceof CallQuotaExceeded) {
+          const winner = await prisma.call.findUnique({ where: { captionSessionKey } });
+          if (winner) return existingCallResponse(winner);
+        }
+        throw error;
+      }
+
       let analysisResult: Awaited<ReturnType<AnalysisService["analyze"]>> | null = null;
       let analysisAvailable = false;
       try {
@@ -178,33 +259,43 @@ export async function POST(req: NextRequest) {
         step: s.step || "",
         date: s.date || null,
       }));
+      const captionSpeakerRecords = deriveCaptionSpeakerRecords(providedTranscript);
 
       let call;
       try {
-        call = await prisma.call.create({
-          data: {
-            userId: user.id,
-            teamId: user.teamId ?? null,
-            sharedWithTeam: Boolean(user.teamId),
-            filename: meetingTitle || (sessionId ? `extension-${sessionId}` : "extension-meeting"),
-            title: meetingTitle || null,
-            transcript: providedTranscript,
-            language: "en",
-            summary: analysisAvailable ? analysisResult?.executiveSummary || null : null,
-            healthScore:
-              analysisAvailable && Number.isFinite(analysisResult?.salesScorecard?.overallScore)
-                ? analysisResult!.salesScorecard.overallScore
-                : null,
-            source,
-            tags: sessionId || null,
-            captionSessionKey,
-            actionItems: actionItems.length > 0 ? { create: actionItems } : undefined,
-            decisions: decisions.length > 0 ? { create: decisions } : undefined,
-            nextSteps: nextSteps.length > 0 ? { create: nextSteps } : undefined,
-          },
+        call = await createMeteredCall(plan, {
+          userId: user.id,
+          teamId: user.teamId ?? null,
+          sharedWithTeam: Boolean(user.teamId),
+          filename: meetingTitle || (sessionId ? `extension-${sessionId}` : "extension-meeting"),
+          title: meetingTitle || null,
+          duration: estimatedDurationSec,
+          transcript: providedTranscript,
+          language: "en",
+          summary: analysisAvailable ? analysisResult?.executiveSummary || null : null,
+          healthScore:
+            analysisAvailable && Number.isFinite(analysisResult?.salesScorecard?.overallScore)
+              ? analysisResult!.salesScorecard.overallScore
+              : null,
+          source,
+          tags: sessionId || null,
+          captionSessionKey,
+          speakers:
+            captionSpeakerRecords.length > 0
+              ? {
+                  create: captionSpeakerRecords.map((speaker) => ({
+                    label: speaker.label,
+                    segments: JSON.stringify(speaker.segments),
+                    duration: Math.round(speaker.duration),
+                  })),
+                }
+              : undefined,
+          actionItems: actionItems.length > 0 ? { create: actionItems } : undefined,
+          decisions: decisions.length > 0 ? { create: decisions } : undefined,
+          nextSteps: nextSteps.length > 0 ? { create: nextSteps } : undefined,
         });
       } catch (createErr) {
-        if (captionSessionKey && isUniqueViolation(createErr)) {
+        if (captionSessionKey && (isUniqueViolation(createErr) || createErr instanceof CallQuotaExceeded)) {
           // Concurrent delivery won the unique-key race; converge on its Call.
           const winner = await prisma.call.findUnique({
             where: { captionSessionKey },
@@ -212,6 +303,17 @@ export async function POST(req: NextRequest) {
           if (winner) return existingCallResponse(winner);
         }
         throw createErr;
+      }
+
+      // Rolling retention (D-QUOTA B): sweep only on actual creation —
+      // dedupe replays/winner returns above must not double-sweep.
+      try {
+        const enforceCallRetentionFn = getOptionalFn(callRetention, "enforceCallRetention");
+        if (enforceCallRetentionFn) {
+          await enforceCallRetentionFn(user.id, plan.tier);
+        }
+      } catch (retentionErr) {
+        console.warn("Call retention enforcement failed (non-fatal):", retentionErr);
       }
 
       return NextResponse.json({
@@ -296,6 +398,9 @@ except Exception as e:
       crmErrors: [] as string[],
     });
   } catch (error) {
+    if (error instanceof CallQuotaExceeded) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 429 });
+    }
     if (isQuotaError(error)) {
       captureQuotaEvent(error, "transcribe");
       return quotaErrorResponse();

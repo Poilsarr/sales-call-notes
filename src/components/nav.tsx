@@ -57,6 +57,7 @@ export default function Nav() {
                 <Link
                   key={link.href}
                   href={link.href}
+                  prefetch={false}
                   className={`text-[14px] transition-colors duration-300 ${
                     pathname === link.href ? "text-gray-900" : "text-gray-900 hover:text-gray-500"
                   }`}
@@ -70,9 +71,22 @@ export default function Nav() {
           {/* Right Desktop */}
           <div className="hidden md:flex items-center gap-4">
             {!mounted ? (
-              <Link href="/sign-in" className="text-[13px] text-gray-600 hover:text-gray-900 transition-colors duration-300 font-medium">
-                Sign In
-              </Link>
+              <>
+                <Link href="/sign-in" className="text-[13px] text-gray-600 hover:text-gray-900 transition-colors duration-300 font-medium">
+                  Sign In
+                </Link>
+                <Link href="/sign-up" className="group bg-gray-900 text-white text-[13px] font-medium rounded-full pl-5 pr-2 py-2 inline-flex items-center gap-1.5 transition-all duration-300">
+                  <span className="flex flex-col overflow-hidden h-[20px]">
+                    <span className="transition-transform duration-500 ease-[cubic-bezier(0.25,0.1,0.25,1)] group-hover:-translate-y-1/2 leading-[20px]">
+                      Start free
+                    </span>
+                    <span className="leading-[20px]">Start free</span>
+                  </span>
+                  <span className="w-6 h-6 bg-white rounded-full flex items-center justify-center transition-transform duration-300 group-hover:translate-x-0.5">
+                    <ArrowRight size={14} className="text-gray-900" />
+                  </span>
+                </Link>
+              </>
             ) : user ? (
               <>
                 <Link href="/app" className="text-[13px] text-gray-600 hover:text-gray-900 transition-colors duration-300 font-medium">
@@ -81,21 +95,23 @@ export default function Nav() {
                 <UserButton />
               </>
             ) : (
-              <Link href="/sign-in" className="text-[13px] text-gray-600 hover:text-gray-900 transition-colors duration-300 font-medium">
-                Sign In
-              </Link>
+              <>
+                <Link href="/sign-in" className="text-[13px] text-gray-600 hover:text-gray-900 transition-colors duration-300 font-medium">
+                  Sign In
+                </Link>
+                <Link href="/sign-up" className="group bg-gray-900 text-white text-[13px] font-medium rounded-full pl-5 pr-2 py-2 inline-flex items-center gap-1.5 transition-all duration-300">
+                  <span className="flex flex-col overflow-hidden h-[20px]">
+                    <span className="transition-transform duration-500 ease-[cubic-bezier(0.25,0.1,0.25,1)] group-hover:-translate-y-1/2 leading-[20px]">
+                      Start free
+                    </span>
+                    <span className="leading-[20px]">Start free</span>
+                  </span>
+                  <span className="w-6 h-6 bg-white rounded-full flex items-center justify-center transition-transform duration-300 group-hover:translate-x-0.5">
+                    <ArrowRight size={14} className="text-gray-900" />
+                  </span>
+                </Link>
+              </>
             )}
-            <Link href="/sign-up" className="group bg-gray-900 text-white text-[13px] font-medium rounded-full pl-5 pr-2 py-2 inline-flex items-center gap-1.5 transition-all duration-300">
-              <span className="flex flex-col overflow-hidden h-[20px]">
-                <span className="transition-transform duration-500 ease-[cubic-bezier(0.25,0.1,0.25,1)] group-hover:-translate-y-1/2 leading-[20px]">
-                  Start free
-                </span>
-                <span className="leading-[20px]">Start free</span>
-              </span>
-              <span className="w-6 h-6 bg-white rounded-full flex items-center justify-center transition-transform duration-300 group-hover:translate-x-0.5">
-                <ArrowRight size={14} className="text-gray-900" />
-              </span>
-            </Link>
           </div>
 
           {/* Mobile Toggle */}
@@ -139,6 +155,7 @@ export default function Nav() {
               <Link
                 key={link.href}
                 href={link.href}
+                prefetch={false}
                 onClick={() => setOpen(false)}
                 tabIndex={open ? 0 : -1}
                 className="text-[28px] leading-[32px] font-medium text-gray-900"
@@ -147,12 +164,13 @@ export default function Nav() {
               </Link>
             ))}
           </div>
-          <Link
-            href="/sign-up"
-            onClick={() => setOpen(false)}
-            tabIndex={open ? 0 : -1}
-            className="group bg-gray-900 text-white rounded-full pl-5 pr-2 py-2 inline-flex items-center gap-1.5 text-[13px] font-medium"
-          >
+          <Show when="signed-out">
+            <Link
+              href="/sign-up"
+              onClick={() => setOpen(false)}
+              tabIndex={open ? 0 : -1}
+              className="group bg-gray-900 text-white rounded-full pl-5 pr-2 py-2 inline-flex items-center gap-1.5 text-[13px] font-medium"
+            >
               <span className="flex flex-col overflow-hidden h-[20px]">
                 <span className="transition-transform duration-500 ease-[cubic-bezier(0.25,0.1,0.25,1)] group-hover:-translate-y-1/2 leading-[20px]">
                   Start free
@@ -163,14 +181,17 @@ export default function Nav() {
                 <ArrowRight size={14} className="text-gray-900" />
               </span>
             </Link>
+          </Show>
             <Show when="signed-in">
               <Link href="/app" onClick={() => setOpen(false)} tabIndex={open ? 0 : -1} className="block mt-4 text-[13px] text-gray-600 font-medium">
                 Dashboard
               </Link>
             </Show>
-            <Link href="/sign-in" onClick={() => setOpen(false)} tabIndex={open ? 0 : -1} className="block mt-4 text-[13px] text-gray-600 font-medium">
-              Sign In
-            </Link>
+            <Show when="signed-out">
+              <Link href="/sign-in" onClick={() => setOpen(false)} tabIndex={open ? 0 : -1} className="block mt-4 text-[13px] text-gray-600 font-medium">
+                Sign In
+              </Link>
+            </Show>
           </div>
         </div>
     </>

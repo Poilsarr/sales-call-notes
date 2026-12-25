@@ -330,6 +330,39 @@ describe("IntegrationsPageClient", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it("allows saving Microsoft Teams Planner planId directly on the Integrations card", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        okResponse({
+          integrations: {
+            ...unconfiguredStates,
+            teams: providerState({ connected: true, enabled: true, configured: true, planId: "plan-old" }),
+          },
+          configuredProviders: {},
+        })
+      )
+      .mockResolvedValueOnce(
+        okResponse({ success: true, provider: "teams", planId: "plan-new-123" })
+      );
+
+    render(<IntegrationsPageClient />);
+    const input = await screen.findByLabelText("Planner Plan ID");
+    expect(input).toHaveValue("plan-old");
+    fireEvent.change(input, { target: { value: "plan-new-123" } });
+    fireEvent.submit(input.closest("form")!);
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        "/api/integrations",
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ provider: "teams", planId: "plan-new-123" }),
+        }),
+      );
+    });
+    expect(toast.success).toHaveBeenCalledWith("Microsoft Planner plan ID saved");
+  });
+
   it("does not redirect on transient API 401 for signed-in users — toasts instead", async () => {
     authMock.isLoaded = true;
     authMock.isSignedIn = true;

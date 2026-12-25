@@ -29,6 +29,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         filename: true,
         title: true,
         duration: true,
+        audioUrl: true,
         transcript: true,
         language: true,
         summary: true,
@@ -72,8 +73,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
+    const { audioUrl: rawAudioUrl, ...safeCall } = call;
+
     return NextResponse.json({
-      ...call,
+      ...safeCall,
+      hasAudio: Boolean(rawAudioUrl),
       canManageCollaboration: canManageCall(viewer, call),
       comments: call.comments.map((comment) => ({
         id: comment.id,

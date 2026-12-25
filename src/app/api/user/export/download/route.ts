@@ -7,12 +7,12 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/user/export/download?token=...
  *
- * Token format produced by the data-export worker:
+ * Token format minted by POST /api/user/export:
  *   exp_<expiresAtMs>_<hash16>_<userId>
  *
  * Validates: token not expired, HMAC verified (constant-time), user
  * exists, then re-runs the export on demand and returns it as a JSON
- * download. (Inline payload — the worker stores the token in AuditLog
+ * download. (Inline payload — the token is recorded in AuditLog
  * metadata; in production this would serve a presigned S3 URL.)
  */
 export async function GET(req: Request) {
@@ -61,8 +61,8 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    // Rebuild the export payload server-side. Same query path the
-    // worker used; safe to re-run since this is a one-shot download.
+    // Rebuild the export payload server-side on demand — safe to re-run
+    // since this is a one-shot download.
     const { buildUserExport } = await import("@/lib/gdpr-export");
     const payload = await buildUserExport(userId);
     const body = JSON.stringify(payload, null, 2);

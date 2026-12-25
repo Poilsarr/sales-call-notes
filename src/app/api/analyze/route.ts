@@ -17,7 +17,8 @@ import { PIIRedactorService } from '@/services/ai/pii-redactor';
 import { KnowledgeGraphService } from '@/services/ai/knowledge-graph';
 import { buildGraphFromText } from '@/services/ai/knowledge-extract';
 import { PersonalizationService } from '@/services/ai/personalization';
-import { enforceCallRetention } from '@/services/call-retention';
+import * as callRetention from '@/services/call-retention';
+import { assertCallQuota, CallQuotaExceeded, createMeteredCall } from '@/services/call-quota';
 import { FileValidationService } from '@/services/validation/file-validation';
 import fs from 'fs/promises';
 import path from 'path';
@@ -29,9 +30,11 @@ import { isQuotaError, quotaErrorResponse, captureQuotaEvent } from '@/lib/quota
 import { HubSpotService } from '@/services/crm/hubspot';
 import { normalizeCompetitorName } from '@/lib/competitor-watchlist';
 import { SalesforceService } from '@/services/crm/salesforce';
+import { TeamsService } from '@/services/crm/teams';
+import { CRMError } from '@/services/crm/error';
 import { logAuditAction } from '@/lib/audit-logger';
 import { getPlan, hasFeature } from '@/lib/plans';
-import { refreshIntegrationToken } from '@/lib/integrations/token-refresh';
+import { getIntegrationAccess } from '@/lib/integrations/token-refresh';
 import { decryptConfig } from '@/lib/integrations/config-crypto';
 import { isTrustedBlobUrl } from '@/lib/blob-url';
 import { captureServerEvent } from '@/lib/posthog-server';
@@ -44,6 +47,18 @@ function normalizeLanguage(rawLanguage: FormDataEntryValue | null) {
   const value = rawLanguage.trim().toLowerCase();
   if (!value || value === 'auto') return undefined;
   return value;
+}
+
+function getOptionalFn<T extends object, K extends keyof T>(
+  mod: T,
+  key: K,
+): (T[K] extends (...args: any[]) => any ? T[K] : never) | null {
+  try {
+    const val = mod[key];
+    return typeof val === 'function' ? (val as any) : null;
+  } catch {
+    return null;
+  }
 }
 
 // Per-tier file size limits (MB) — mirror of the presigned path's table at
@@ -139,6 +154,14 @@ export async function POST(req: Request) {
 
       if (!isTrustedBlobUrl(blobUrl)) {
         return NextResponse.json({ error: 'Invalid blobUrl: must point to this store' }, { status: 400 });
+      }
+
+      // Match the namespace issued by /api/upload-url before using the
+      // store credential to read or delete any audio.
+      const [, directory, namespace, filename, ...remaining] = new URL(blobUrl).pathname.split('/');
+      if (directory !== 'uploads' || !filename || remaining.length > 0 ||
+          (namespace !== user.id && namespace !== resolved.clerkUserId)) {
+        return NextResponse.json({ error: 'Invalid blobUrl: upload does not belong to this account' }, { status: 403 });
       }
 
       const response = await fetch(blobUrl, {
@@ -267,6 +290,18 @@ export async function POST(req: Request) {
       console.log(`Using raw buffer, estimated ${Math.round(fileBuffer.length / 16000)}s, model: ${model}`);
     }
 
+    const plan = getPlan(user.plan ?? 'free');
+    if (Number.isFinite(duration) && duration > 0) {
+      try {
+        await assertCallQuota(userId, plan, Math.round(duration));
+      } catch (error) {
+        if (error instanceof CallQuotaExceeded && isBlobUpload) {
+          await deleteUploadedBlob(audioUrl);
+        }
+        throw error;
+      }
+    }
+
     // 2. Transcribe
     const transcriptionService = new TranscriptionServiceV2(byok);
     let transcription;
@@ -327,6 +362,14 @@ export async function POST(req: Request) {
       }
     }
     console.log(`Transcription succeeded, length: ${transcription.text.length}, confidence: ${transcription.confidence}`);
+    if (!Number.isFinite(duration) || duration <= 0) {
+      const segmentEnd = (transcription.segments ?? []).reduce(
+        (end, segment) => Number.isFinite(segment.end) ? Math.max(end, segment.end) : end,
+        0,
+      );
+      duration = segmentEnd || callRetention.estimateDurationSecondsFromTranscript(transcription.text);
+      await assertCallQuota(userId, plan, Math.round(duration));
+    }
 
     // 2.5 Diarization (Identify Speakers)
     // ROCKSOLID: `diarization` is surfaced in the response so the pause-gap
@@ -581,44 +624,43 @@ export async function POST(req: Request) {
 
     const priorCallCount = persistedCallId ? 0 : await prisma.call.count({ where: { userId } }).catch(() => -1);
 
-    const call = await prisma.call.create({
-      data: {
-        userId,
-        teamId: user.teamId,
-        sharedWithTeam: Boolean(user.teamId),
-        filename: fileName,
-        audioUrl: audioUrl,
-        transcript: finalTranscriptWithSpeakers,
-        language: transcription.language || requestedLanguage || 'en',
-        summary: analysisResult.executiveSummary || correctedText.slice(0, 500),
-        healthScore: Number.isFinite(analysisResult.salesScorecard?.overallScore) ? analysisResult.salesScorecard.overallScore : null,
-        sentiment: callAnalytics.sentiment,
-        actionItems: { create: actionItems },
-        decisions: { create: decisions },
-        nextSteps: { create: nextSteps },
-        speakers: speakerRecords.length > 0 ? {
-          create: speakerRecords.map((speaker) => ({
-            label: speaker.label,
-            segments: JSON.stringify(speaker.segments),
-            duration: Math.round(speaker.duration),
-          })),
-        } : undefined,
-        analytics: {
-          create: {
-            talkRatio: JSON.stringify(callAnalytics.talkRatio),
-            speakerMetrics: callAnalytics.speakerMetrics,
-            sentimentTimeline: callAnalytics.sentimentTimeline,
-            interruptions: callAnalytics.interruptions,
-            questionsAsked: callAnalytics.questionsAsked,
-            objections: JSON.stringify(callAnalytics.objections),
-            budgetMentioned: callAnalytics.budgetMentioned,
-            timelineMentioned: callAnalytics.timelineMentioned,
-            decisionMakerPresent: callAnalytics.decisionMakerPresent,
-            competitorMentioned: callAnalytics.competitorMentioned,
-          },
+    const call = await createMeteredCall(plan, {
+      userId,
+      teamId: user.teamId,
+      sharedWithTeam: Boolean(user.teamId),
+      filename: fileName,
+      audioUrl: audioUrl,
+      duration: Math.round(duration),
+      transcript: finalTranscriptWithSpeakers,
+      language: transcription.language || requestedLanguage || 'en',
+      summary: analysisResult.executiveSummary || correctedText.slice(0, 500),
+      healthScore: Number.isFinite(analysisResult.salesScorecard?.overallScore) ? analysisResult.salesScorecard.overallScore : null,
+      sentiment: callAnalytics.sentiment,
+      actionItems: { create: actionItems },
+      decisions: { create: decisions },
+      nextSteps: { create: nextSteps },
+      speakers: speakerRecords.length > 0 ? {
+        create: speakerRecords.map((speaker) => ({
+          label: speaker.label,
+          segments: JSON.stringify(speaker.segments),
+          duration: Math.round(speaker.duration),
+        })),
+      } : undefined,
+      analytics: {
+        create: {
+          talkRatio: JSON.stringify(callAnalytics.talkRatio),
+          speakerMetrics: callAnalytics.speakerMetrics,
+          sentimentTimeline: callAnalytics.sentimentTimeline,
+          interruptions: callAnalytics.interruptions,
+          questionsAsked: callAnalytics.questionsAsked,
+          objections: JSON.stringify(callAnalytics.objections),
+          budgetMentioned: callAnalytics.budgetMentioned,
+          timelineMentioned: callAnalytics.timelineMentioned,
+          decisionMakerPresent: callAnalytics.decisionMakerPresent,
+          competitorMentioned: callAnalytics.competitorMentioned,
         },
-        competitorMentions: competitors.length > 0 ? { create: competitors } : undefined,
-      }
+      },
+      competitorMentions: competitors.length > 0 ? { create: competitors } : undefined,
     });
     persistedCallId = call.id;
 
@@ -722,7 +764,7 @@ export async function POST(req: Request) {
 
     if (competitors.length > 0) {
       const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://usegauge.vercel.app';
-      const slack = new SlackService();
+      const slack = new SlackService(user.teamId ?? undefined);
       const alertSent = await slack.sendCompetitorAlert(
         competitors.map(c => ({ name: c.competitor, context: c.context, sentiment: c.sentiment })),
         fileName,
@@ -739,10 +781,10 @@ export async function POST(req: Request) {
     // stamps crmSynced (mirrors the manual sync-crm path), per-provider
     // failures land in crmErrors without failing the call.
     const crmErrors: string[] = [];
-    if (user.teamId && hasFeature(getPlan(user.plan ?? "free"), "crm_sync")) {
+    if (user.teamId && hasFeature(plan, "crm_sync")) {
       try {
         const crmIntegrations = await prisma.integration.findMany({
-          where: { teamId: user.teamId, enabled: true, provider: { in: ["hubspot", "salesforce"] } },
+          where: { teamId: user.teamId, enabled: true, provider: { in: ["hubspot", "salesforce", "teams"] } },
         });
         if (crmIntegrations.length > 0) {
           const crmCall = {
@@ -757,25 +799,52 @@ export async function POST(req: Request) {
             nextSteps: nextSteps.map(n => ({ step: n.step, date: n.date })),
           };
           for (const integration of crmIntegrations) {
+            const provider = integration.provider as "hubspot" | "salesforce" | "teams";
+            const providerFeature = provider === "hubspot"
+              ? "crm_sync_hubspot"
+              : provider === "salesforce"
+                ? "crm_sync_salesforce"
+                : "crm_sync_teams";
+            // Per-provider gate: a plan/tier without this provider's CRM
+            // feature skips auto-sync for it (downgrade-safe).
+            if (!hasFeature(plan, providerFeature)) continue;
             try {
-              const provider = integration.provider as "hubspot" | "salesforce";
               let result: Record<string, string>;
               let recordId: string;
+              const stampRecord = async (createdRecordId: string) => {
+                try {
+                  await prisma.call.update({
+                    where: { id: call.id },
+                    data: { crmProvider: provider, crmRecordId: createdRecordId },
+                  });
+                } catch (stampErr: any) {
+                  console.warn(`CRM auto-sync for ${provider} created ${createdRecordId} but crmRecordId stamp failed (non-fatal): ${stampErr?.message}`);
+                }
+              };
               if (provider === "hubspot") {
                 const service = new HubSpotService(user.teamId);
-                const synced = await service.syncCall(crmCall);
+                const synced = await service.syncCall(crmCall, { onRecordCreated: stampRecord });
                 result = synced;
                 recordId = synced.dealId;
-              } else {
+              } else if (provider === "salesforce") {
                 // Legacy plaintext passes through; encrypted envelopes are
                 // decrypted. decryptConfig never throws — on failure treat as
                 // unconfigured ({}) so the sync degrades gracefully.
                 const rawConfig = integration.config ? decryptConfig(integration.config) : null;
                 const config = rawConfig ? JSON.parse(rawConfig) : {};
                 const service = new SalesforceService(user.teamId, config.instanceUrl || null);
-                const synced = await service.syncCall(crmCall);
+                const synced = await service.syncCall(crmCall, { onRecordCreated: stampRecord });
                 result = synced;
                 recordId = synced.opportunityId;
+              } else {
+                const access = await getIntegrationAccess(user.teamId, "teams");
+                if (!access) throw new CRMError("Teams not connected. Reconnect Teams and try again.", 409);
+                const service = new TeamsService(access.planId, user.teamId);
+                const synced = await service.syncCall(crmCall, access.accessToken, undefined, {
+                  onRecordCreated: stampRecord,
+                });
+                result = synced;
+                recordId = synced.taskId;
               }
               if (!recordId) throw new Error("CRM provider returned no record ID");
               await logAuditAction(user.id, "CRM_SYNC", call.id, "Call", { provider, result });
@@ -838,7 +907,8 @@ export async function POST(req: Request) {
     let archivedCount = 0;
     try {
       const plan = (user.plan?.toLowerCase() as any) || "free";
-      archivedCount = await enforceCallRetention(userId, plan);
+      const enforceCallRetentionFn = getOptionalFn(callRetention, 'enforceCallRetention');
+      archivedCount = enforceCallRetentionFn ? await enforceCallRetentionFn(userId, plan) : 0;
 
       // Free users: delete the original audio from blob storage after processing.
       if (isBlobUpload && plan === "free" && audioUrl) {
@@ -903,6 +973,9 @@ export async function POST(req: Request) {
     // it (paid users keep audio by design).
     if (uploadedOwnBlob && !persistedCallId) {
       await deleteUploadedBlob(audioUrl);
+    }
+    if (error instanceof CallQuotaExceeded) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 429 });
     }
     if (isQuotaError(error)) {
       captureQuotaEvent(error, "analyze");

@@ -79,11 +79,21 @@ afterEach(() => {
 });
 
 describe("manual call CRM sync", () => {
-  it("gates a Free user before reading the call or connecting to a provider", async () => {
+  it("gates a Free user per provider feature before reading the call or connecting to a provider", async () => {
     getUser.mockResolvedValue({ ...user, plan: "FREE" });
 
-    expect((await sync("hubspot")).status).toBe(403);
+    for (const [provider, feature] of [
+      ["hubspot", "crm_sync_hubspot"],
+      ["salesforce", "crm_sync_salesforce"],
+      ["teams", "crm_sync_teams"],
+    ] as const) {
+      const response = await sync(provider);
+      expect(response.status).toBe(403);
+      const body = await response.json();
+      expect(body.upgradeUrl).toContain(`feature=${feature}`);
+    }
     expect(findCall).not.toHaveBeenCalled();
+    expect(findIntegration).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -92,6 +102,22 @@ describe("manual call CRM sync", () => {
 
     expect((await sync("hubspot")).status).toBe(403);
     expect(findIntegration).not.toHaveBeenCalled();
+  });
+
+  it("rejects a call shared from another workspace even when sharedWithTeam is true", async () => {
+    findCall.mockResolvedValue({
+      ...call,
+      userId: "other-user",
+      teamId: "team-2",
+      sharedWithTeam: true,
+    });
+
+    const response = await sync("hubspot");
+
+    expect(response.status).toBe(403);
+    expect(findIntegration).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(updateCall).not.toHaveBeenCalled();
   });
 
   it("syncs the note with a call link and stores the HubSpot deal ID", async () => {
@@ -176,6 +202,132 @@ describe("manual call CRM sync", () => {
     await expect(response.json()).resolves.toEqual({
       error: "Teams: save details for the created Planner task failed (403)",
     });
+    // The created task ID is stamped immediately (so a retry resumes), but
+    // the call is never marked crmSynced after a failed write.
+    expect(updateCall).toHaveBeenCalledTimes(1);
+    expect(updateCall).toHaveBeenCalledWith({
+      where: { id: call.id },
+      data: { crmProvider: "teams", crmRecordId: "task-1" },
+    });
+    expect(updateCall).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ crmSynced: true }) }),
+    );
+  });
+
+  it("returns alreadySynced without provider calls when the call is already synced to the provider", async () => {
+    findCall.mockResolvedValue({
+      ...call,
+      crmProvider: "hubspot",
+      crmRecordId: "deal-1",
+      crmSynced: true,
+    });
+
+    const response = await sync("hubspot");
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      result: { dealId: "deal-1" },
+      alreadySynced: true,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(updateCall).not.toHaveBeenCalled();
+  });
+
+  it("rejects syncing to a different provider when the call is linked to another one", async () => {
+    findCall.mockResolvedValue({
+      ...call,
+      crmProvider: "hubspot",
+      crmRecordId: "deal-1",
+      crmSynced: false,
+    });
+
+    const response = await sync("salesforce");
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "Call is already linked to hubspot. Only one CRM record is supported per call.",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(updateCall).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed HubSpot note write from the stamped deal ID without creating a second deal", async () => {
+    useIntegration({ accessToken: "hubspot-token", expiresAt: "2030-01-01T00:00:00Z" });
+    fetchMock.mockResolvedValueOnce(Response.json({ results: [] }));
+    fetchMock.mockResolvedValueOnce(Response.json({ id: "contact-1" }));
+    fetchMock.mockResolvedValueOnce(Response.json({ id: "deal-1" }));
+    fetchMock.mockResolvedValueOnce(Response.json({ message: "note write failed" }, { status: 500 }));
+
+    const first = await sync("hubspot");
+    expect(first.status).toBe(502);
+    const dealCreatesFirstAttempt = fetchMock.mock.calls.filter((c) => String(c[0]).includes("/objects/deals"));
+    expect(dealCreatesFirstAttempt).toHaveLength(1);
+    expect(updateCall).toHaveBeenCalledWith({
+      where: { id: call.id },
+      data: { crmProvider: "hubspot", crmRecordId: "deal-1" },
+    });
+    expect(updateCall).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ crmSynced: true }) }),
+    );
+
+    // Retry: the call now carries the stamped deal ID; only the note remains.
+    updateCall.mockClear();
+    findCall.mockResolvedValue({
+      ...call,
+      crmProvider: "hubspot",
+      crmRecordId: "deal-1",
+      crmSynced: false,
+    });
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(Response.json({ id: "note-1" }));
+
+    const second = await sync("hubspot");
+    expect(second.status).toBe(200);
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain("/crm/v3/objects/notes");
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/objects/deals"))).toBe(false);
+    expect(updateCall).toHaveBeenCalledTimes(1);
+    expect(updateCall).toHaveBeenCalledWith({
+      where: { id: call.id },
+      data: { crmSynced: true, crmProvider: "hubspot", crmRecordId: "deal-1" },
+    });
+  });
+
+  it("resumes Teams from a stamped task ID after the details write fails", async () => {
+    useIntegration({ accessToken: "teams-token", planId: "workspace-plan" });
+    fetchMock.mockResolvedValueOnce(Response.json({ id: "task-1" }));
+    fetchMock.mockResolvedValueOnce(Response.json({ "@odata.etag": 'W/"details"' }));
+    fetchMock.mockResolvedValueOnce(Response.json({ message: "Provider error detail" }, { status: 403 }));
+
+    const first = await sync("teams");
+    expect(first.status).toBe(502);
+    expect(updateCall).toHaveBeenCalledWith({
+      where: { id: call.id },
+      data: { crmProvider: "teams", crmRecordId: "task-1" },
+    });
+
+    updateCall.mockClear();
+    findCall.mockResolvedValue({
+      ...call,
+      crmProvider: "teams",
+      crmRecordId: "task-1",
+      crmSynced: false,
+    });
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(Response.json({ "@odata.etag": 'W/"details"' }));
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const second = await sync("teams");
+    expect(second.status).toBe(200);
+    await expect(second.json()).resolves.toEqual({ success: true, result: { taskId: "task-1" } });
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls).toHaveLength(2);
+    expect(urls.every((u) => u.endsWith("/planner/tasks/task-1/details"))).toBe(true);
+    expect(updateCall).toHaveBeenCalledWith({
+      where: { id: call.id },
+      data: { crmSynced: true, crmProvider: "teams", crmRecordId: "task-1" },
+    });
   });
 });

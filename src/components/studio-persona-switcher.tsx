@@ -619,6 +619,7 @@ export function StudioPersonaSwitcher() {
             {/* CTA */}
             <Link
               href="/features"
+              prefetch={false}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full border border-gray-900 text-gray-900 hover:bg-gray-900 hover:text-white transition-all text-[13px] font-semibold"
             >
               <span>Explore features</span>

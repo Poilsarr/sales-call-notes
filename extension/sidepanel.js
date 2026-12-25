@@ -14,7 +14,6 @@ import {
   buildCallsEndpoint,
   buildConnectUrl,
   buildKeysExchangeDocsUrl,
-  buildManualUploadInstructions,
   buildPricingUrl,
   buildRecapMarkdown,
   escapeHtml,
@@ -55,7 +54,10 @@ function sendMessage(message) {
       return;
     }
     try {
-      chrome.runtime.sendMessage(message, (response) => resolve(response ?? null));
+      chrome.runtime.sendMessage(message, (response) => {
+        void chrome.runtime.lastError;
+        resolve(response ?? null);
+      });
     } catch {
       resolve(null);
     }
@@ -69,7 +71,7 @@ function setRecState(state, text) {
   if (dot) dot.className = `dot ${state}`;
   if (label) label.textContent = text;
   if (card) card.classList.toggle("recording-active", state === "dot-rec");
-  el("recordBtn").disabled = state === "dot-rec";
+  el("recordBtn").disabled = ["dot-rec", "dot-busy"].includes(state);
   el("stopBtn").disabled = state !== "dot-rec";
 }
 
@@ -114,75 +116,7 @@ function updateWaveformBars(freqBins) {
   }
 }
 
-let panelMicStream = null;
-let panelAudioCtx = null;
-let panelAnalyser = null;
-let panelAnimFrame = null;
 let liveSpeechRecognizer = null;
-
-async function ensurePanelMicPermission() {
-  if (panelMicStream && panelMicStream.active) return panelMicStream;
-  try {
-    if (navigator.mediaDevices?.getUserMedia) {
-      panelMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      setupPanelAudioVisualizer(panelMicStream);
-      return panelMicStream;
-    }
-  } catch (err) {
-    console.debug("[Gauge:sidepanel] mic permission error:", err);
-    if (hasChrome() && chrome.tabs?.create) {
-      chrome.tabs.create({ url: chrome.runtime.getURL("permission.html") });
-    }
-  }
-  return null;
-}
-
-function setupPanelAudioVisualizer(stream) {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx || !stream) return;
-    if (!panelAudioCtx || panelAudioCtx.state === "closed") {
-      panelAudioCtx = new AudioCtx();
-    }
-    const source = panelAudioCtx.createMediaStreamSource(stream);
-    panelAnalyser = panelAudioCtx.createAnalyser();
-    panelAnalyser.fftSize = 64;
-    source.connect(panelAnalyser);
-
-    const dataArray = new Uint8Array(panelAnalyser.frequencyBinCount);
-    function tick() {
-      if (!panelAnalyser) return;
-      panelAnalyser.getByteFrequencyData(dataArray);
-      updateWaveformBars(Array.from(dataArray));
-      panelAnimFrame = requestAnimationFrame(tick);
-    }
-    if (panelAnimFrame) cancelAnimationFrame(panelAnimFrame);
-    tick();
-  } catch (err) {
-    console.debug("[Gauge:sidepanel] visualizer setup error:", err);
-  }
-}
-
-function teardownPanelAudio() {
-  if (panelAnimFrame) {
-    cancelAnimationFrame(panelAnimFrame);
-    panelAnimFrame = null;
-  }
-  if (panelMicStream) {
-    try {
-      panelMicStream.getTracks().forEach((t) => t.stop());
-    } catch {}
-    panelMicStream = null;
-  }
-  if (panelAudioCtx && panelAudioCtx.state !== "closed") {
-    try {
-      panelAudioCtx.close();
-    } catch {}
-    panelAudioCtx = null;
-  }
-  panelAnalyser = null;
-  resetWaveformBars();
-}
 
 function resetWaveformBars() {
   const bars = document.querySelectorAll(".wave-bar");
@@ -191,7 +125,7 @@ function resetWaveformBars() {
   });
 }
 
-function startLiveSpeechRecognition() {
+function startLiveSpeechRecognition(sessionId) {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRec) return;
   try {
@@ -200,6 +134,7 @@ function startLiveSpeechRecognition() {
     liveSpeechRecognizer.interimResults = true;
     liveSpeechRecognizer.lang = "en-US";
     liveSpeechRecognizer.onresult = (event) => {
+      if (!liveSpeechRecognizer) return;
       for (let i = event.resultIndex; i < event.results.length; ++i) {
         const res = event.results[i];
         const transcript = res[0]?.transcript?.trim();
@@ -208,6 +143,7 @@ function startLiveSpeechRecognition() {
           appendLiveTranscriptTurn("You", transcript);
           sendMessage({
             type: MESSAGE_TYPES.CAPTIONS_UPDATE,
+            sessionId,
             captions: [{ speaker: "You", text: transcript, timestamp: Date.now() }],
           }).catch(() => {});
         }
@@ -225,7 +161,7 @@ function startLiveSpeechRecognition() {
 function stopLiveSpeechRecognition() {
   if (liveSpeechRecognizer) {
     try {
-      liveSpeechRecognizer.stop();
+      liveSpeechRecognizer.abort();
     } catch {}
     liveSpeechRecognizer = null;
   }
@@ -691,7 +627,9 @@ async function initSession() {
         cachedCalls: null,
         recording: false,
         recordingStartTime: 0,
-        liveMeetingTitle: "",
+        captureSource: null,
+        uploadStatus: null,
+        lastAudioUploadError: null,
       },
       (res) => {
         renderAccountStatus(res.authStatus);
@@ -708,7 +646,12 @@ async function initSession() {
             ? Math.max(0, Math.floor((Date.now() - res.recordingStartTime) / 1000))
             : 0;
           updateDurationTracker(elapsed);
-          setStatus("Recording in progress… Audio and captions are syncing.");
+          setStatus(describeCapture(res.captureSource));
+        } else if (res.uploadStatus?.state === "finalizing") {
+          setRecState("dot-busy", "Finalizing…");
+          setStatus("Uploading and generating meeting notes…");
+        } else if (res.uploadStatus?.state === "error") {
+          showUploadError(res.lastAudioUploadError || res.uploadStatus);
         }
       },
     );
@@ -822,72 +765,61 @@ el("connectAccountBtn")?.addEventListener("click", () => {
   }
 });
 
-el("recordBtn")?.addEventListener("click", async () => {
-  let apiKey = await getApiKeyFromSession();
-  if (!apiKey) {
-    try {
-      const authRes = await sendMessage({ type: "ENSURE_API_KEY" });
-      if (authRes?.apiKey) {
-        apiKey = authRes.apiKey;
-        await setApiKeyInSession(apiKey);
-      }
-    } catch {}
-    if (!apiKey) {
-      await sendMessage({ type: MESSAGE_TYPES.CHECK_AUTH });
-      apiKey = await getApiKeyFromSession();
-      if (!apiKey) {
-        setStatus("Please connect your Gauge account first to record.");
-        if (hasChrome() && chrome.tabs?.create) {
-          chrome.tabs.create({ url: buildConnectUrl() });
-        }
-        return;
-      }
+function describeCapture(source) {
+  if (source === "mic") return "Recording microphone only. To include meeting tab audio, invoke Gauge from the Chrome toolbar on that tab.";
+  if (source === "tab") return "Recording tab audio only. The microphone is unavailable.";
+  return "Recording meeting tab audio and microphone.";
+}
+
+function showUploadError(error) {
+  setRecState("dot-err", "Upload issue");
+  setHidden("durationTracker", true);
+  setStatus(`${error.message || "Upload failed."} ${error.manual || ""}`.trim());
+  el("sendBtn").disabled = false;
+  const downloadRow = el("downloadRow");
+  const downloadBtn = el("downloadBackupBtn");
+  if (downloadRow && downloadBtn) {
+    downloadRow.style.display = error.downloadUrl ? "block" : "none";
+    if (error.downloadUrl) {
+      downloadBtn.href = error.downloadUrl;
+      downloadBtn.download = error.filename || "meeting-recording.webm";
     }
+  }
+}
+
+el("recordBtn")?.addEventListener("click", async () => {
+  setRecState("dot-busy", "Starting…");
+  setStatus("Preparing meeting capture…");
+  const result = await sendMessage({ type: MESSAGE_TYPES.START_RECORDING });
+  if (!result?.ok) {
+    setRecState("dot-err", result?.needsMicPermission ? "Permission required" : "Record failed");
+    setStatus(result?.error || "Could not start capture. Try again on your meeting tab.");
+    return;
   }
   const downloadRow = el("downloadRow");
   if (downloadRow) downloadRow.style.display = "none";
+  el("sendBtn").disabled = true;
   setRecState("dot-rec", "Recording…");
-  setStatus("Recording meeting audio + live speech recognition active. Press Stop when done.");
+  setStatus(describeCapture(result.captureSource));
   setHidden("durationTracker", false);
-
-  // Request mic permission on interactive user gesture and start speech recognition
-  await ensurePanelMicPermission();
-  startLiveSpeechRecognition();
-
-  const res = await sendMessage({ type: MESSAGE_TYPES.START_RECORDING });
-  if (res && res.ok === false) {
-    stopLiveSpeechRecognition();
-    teardownPanelAudio();
-    if (res.needsMicPermission || String(res.error).includes("microphone")) {
-      setRecState("dot-err", "Permission required");
-      setStatus("Microphone permission needed. Opening setup tab… Click Allow to start recording.");
-      if (hasChrome() && chrome.tabs?.create) {
-        chrome.tabs.create({ url: chrome.runtime.getURL("permission.html") });
-      }
-    } else {
-      setRecState("dot-err", "Record failed");
-      setStatus(`Could not start capture: ${res.error || "unknown"}. ${buildManualUploadInstructions()}`);
-    }
-  }
+  if (result.captureSource !== "tab") startLiveSpeechRecognition(result.sessionId);
 });
 
 el("stopBtn")?.addEventListener("click", async () => {
   stopLiveSpeechRecognition();
-  teardownPanelAudio();
-  await sendMessage({ type: MESSAGE_TYPES.STOP_RECORDING });
-  setRecState("dot-ok", "Processing…");
-  setStatus("Stopped. Uploading audio + generating AI notes…");
+  setRecState("dot-busy", "Finalizing…");
+  setStatus("Uploading and generating meeting notes…");
   setHidden("micSilentBanner", true);
-  el("sendBtn").disabled = false;
+  const result = await sendMessage({ type: MESSAGE_TYPES.STOP_RECORDING });
+  if (!result?.ok) showUploadError(result || { message: "Could not finish the recording." });
 });
 
 el("sendBtn")?.addEventListener("click", async () => {
-  setRecState("dot-ok", "Processing…");
-  setStatus("Sending recording & live captions for AI notes…");
+  setRecState("dot-busy", "Finalizing…");
+  setStatus("Retrying the meeting upload…");
   el("sendBtn").disabled = true;
-  await sendMessage({ type: "FORCE_FINALIZE_AUDIO" });
-  await sendMessage({ type: MESSAGE_TYPES.MEETING_END, captions: [], meetingTitle: "" });
-  loadCalls({ force: true });
+  const result = await sendMessage({ type: "FORCE_FINALIZE_AUDIO" });
+  if (!result?.ok) showUploadError(result || { message: "No recording is ready to retry." });
 });
 
 if (hasChrome() && chrome.runtime?.onMessage) {
@@ -911,17 +843,10 @@ if (hasChrome() && chrome.runtime?.onMessage) {
     }
 
     if (message.type === MESSAGE_TYPES.OFFSCREEN_CHUNK) {
-      if (el("recordBtn") && !el("recordBtn").disabled) {
-        setRecState("dot-rec", "Recording…");
-        setHidden("durationTracker", false);
-      }
-      setStatus(
-        `Recording… ${(message.chunkCount || 0)} chunks buffered` +
-          (message.totalBytes ? ` (${Math.round(message.totalBytes / 1024)} KB)` : ""),
-      );
+      return;
     } else if (message.type === MESSAGE_TYPES.OFFSCREEN_DONE) {
       stopLiveSpeechRecognition();
-      teardownPanelAudio();
+      resetWaveformBars();
       setRecState("dot-ok", "Uploaded");
       setHidden("durationTracker", true);
       setHidden("micSilentBanner", true);
@@ -966,32 +891,15 @@ if (hasChrome() && chrome.runtime?.onMessage) {
       el("sendBtn").disabled = true;
       loadCalls({ force: true });
     } else if (message.type === MESSAGE_TYPES.OFFSCREEN_ERROR) {
-      setRecState("dot-err", "Upload issue");
+      showUploadError(message);
+    } else if (message.type === MESSAGE_TYPES.RECORDING_STATUS && message.finalizing) {
+      stopLiveSpeechRecognition();
+      resetWaveformBars();
+      setRecState("dot-busy", "Finalizing…");
+      setStatus("Uploading and generating meeting notes…");
       setHidden("durationTracker", true);
-      setStatus(`${message.message || "Upload failed."} ${message.manual || buildManualUploadInstructions()}`);
-      el("sendBtn").disabled = false;
-      if (message.downloadUrl) {
-        const downloadRow = el("downloadRow");
-        const downloadBtn = el("downloadBackupBtn");
-        if (downloadRow && downloadBtn) {
-          downloadBtn.href = message.downloadUrl;
-          downloadBtn.download = message.filename || "meeting-recording.webm";
-          downloadRow.style.display = "block";
-        }
-      }
-    } else if (message.type === MESSAGE_TYPES.RECORDING_STATUS) {
-      if (message.recording) {
-        setRecState("dot-rec", "Recording…");
-        setHidden("durationTracker", false);
-      } else if (message.finalizing) {
-        setRecState("dot-ok", "Finalizing…");
-        setStatus("Meeting ended. Finalizing audio & generating AI meeting notes…");
-        setHidden("durationTracker", true);
-        setHidden("micSilentBanner", true);
-      } else {
-        setRecState("dot-idle", "Ready");
-        setHidden("durationTracker", true);
-      }
+      setHidden("micSilentBanner", true);
+      el("sendBtn").disabled = true;
     } else if (message.type === "MEETING_FINALIZE_SUCCESS") {
       if (message.call) {
         renderPostCallCard(message.call);
@@ -1008,10 +916,20 @@ if (hasChrome() && chrome.storage?.onChanged) {
         if (changes.recording.newValue) {
           setRecState("dot-rec", "Recording…");
           setHidden("durationTracker", false);
+          setStatus(describeCapture(changes.captureSource?.newValue));
+          el("sendBtn").disabled = true;
+          el("liveTranscriptFeed")?.replaceChildren();
+          setHidden("transcriptEmptyHint", false);
         } else {
-          setRecState("dot-idle", "Ready");
+          stopLiveSpeechRecognition();
           setHidden("durationTracker", true);
         }
+      }
+      if (changes.uploadStatus?.newValue?.state === "error") {
+        showUploadError(changes.uploadStatus.newValue);
+      }
+      if (changes.lastAudioUploadError?.newValue) {
+        showUploadError(changes.lastAudioUploadError.newValue);
       }
       if (changes.authStatus) {
         const oldState = changes.authStatus.oldValue?.state;
@@ -1022,7 +940,11 @@ if (hasChrome() && chrome.storage?.onChanged) {
         }
       }
       if (changes.lastAnalyzedCall?.newValue) {
-        renderPostCallCard(changes.lastAnalyzedCall.newValue);
+        const call = changes.lastAnalyzedCall.newValue;
+        setRecState("dot-ok", "Uploaded");
+        setStatus(call.analysisAvailable ? "Call analysis ready." : "Call saved. Analysis is unavailable.");
+        el("sendBtn").disabled = true;
+        renderPostCallCard(call);
         loadCalls({ force: true });
       }
     }

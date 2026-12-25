@@ -272,6 +272,27 @@ describe("every pricing-claim surface stays within plans.ts truth", () => {
     );
   });
 
+  it("D-QUOTA B copy: free card + teaser promise 5 kept, billing says calls kept, no monthly reset", () => {
+    const tiers = read(PRICING_TIERS);
+    expect(tiers).toMatch(/5 calls kept \(older archived, restorable\)/);
+
+    const teaser = read(path.join(process.cwd(), "src/components/pricing-teaser.tsx"));
+    expect(teaser).toMatch(/calls kept \(older archived, restorable\)/);
+
+    const billing = read(path.join(process.cwd(), "src/app/billing/page.tsx"));
+    expect(billing).not.toMatch(/uploads\/mo/);
+    expect(billing).not.toMatch(/uploads this month/);
+    expect(billing).not.toMatch(/Monthly uploads/);
+    expect(billing).toMatch(/calls kept/);
+
+    const client = read(PRICING_CLIENT);
+    expect(client, "FAQ must not promise a monthly call-count reset (D-QUOTA B)").not.toMatch(
+      /monthly cycle resets/i
+    );
+    expect(client).toMatch(/archive older ones — archived, never deleted/i);
+    expect(client).toMatch(/upgrade \(which restores them\) or you restore one manually/i);
+  });
+
   it("the pricing calculator quotes Business $29 above the 5-seat Pro cap", () => {
     const calculator = read(CALCULATOR);
     expect(calculator, "calculator must tier-switch above 5 reps").toMatch(

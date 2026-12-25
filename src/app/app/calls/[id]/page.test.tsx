@@ -219,6 +219,57 @@ describe('CallDetailPage (/app/calls/[id])', () => {
     expect(grid!.className).toContain('xl:h-[calc(100vh-12rem)]');
   });
 
+  it('renders Play audio & Download controls when GET /api/history/:id reports hasAudio: true', async () => {
+    fetchMock.mockImplementation((url: unknown) => {
+      const u = String(url);
+      if (u.includes('/sync-crm')) return syncResponse();
+      if (u.includes('/api/history/')) return Promise.resolve(ok({ ...CALL, hasAudio: true }));
+      if (u.includes('/api/team')) return Promise.resolve(ok({ members: [] }));
+      if (u.includes('/api/integrations'))
+        return Promise.resolve(ok({ configuredProviders }));
+      return Promise.resolve(err(404, { error: 'not found' }));
+    });
+
+    renderPage();
+    expect(await screen.findByRole('button', { name: /play audio/i })).toBeInTheDocument();
+    const downloadLink = screen.getByRole('link', { name: /download/i });
+    expect(downloadLink).toHaveAttribute('href', '/api/calls/call-1/audio');
+  });
+
+  it('lets the user pick among multiple connected CRM providers and updates Synced state', async () => {
+    fetchMock.mockImplementation((url: unknown) => {
+      const u = String(url);
+      if (u.includes('/sync-crm')) return Promise.resolve(ok({ success: true, result: { taskId: 't1' } }));
+      if (u.includes('/api/history/')) return Promise.resolve(ok(CALL));
+      if (u.includes('/api/team')) return Promise.resolve(ok({ members: [] }));
+      if (u.includes('/api/integrations'))
+        return Promise.resolve(
+          ok({
+            integrations: {
+              hubspot: { connected: true },
+              salesforce: { connected: false },
+              teams: { connected: true },
+            },
+            configuredProviders: { hubspot: true, salesforce: false, teams: true },
+          }),
+        );
+      return Promise.resolve(err(404, { error: 'not found' }));
+    });
+
+    renderPage();
+    const select = await screen.findByLabelText('CRM provider');
+    fireEvent.change(select, { target: { value: 'teams' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sync to CRM' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Synced · teams/i)).toBeInTheDocument();
+    });
+    const syncCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes('/api/calls/call-1/sync-crm'),
+    );
+    expect(JSON.parse(String((syncCall![1] as RequestInit).body))).toEqual({ provider: 'teams' });
+  });
+
   it('gives the transcript and chat cards a bounded xl height with internal scroll', async () => {
     renderPage();
     await screen.findByTestId('chat-sidebar');

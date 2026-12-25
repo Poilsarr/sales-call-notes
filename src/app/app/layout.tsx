@@ -1,6 +1,6 @@
 import { auth, currentUser } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
-import prisma from '@/lib/prisma';
+import { syncUserFromClerk } from '@/lib/sync-user';
 import { AppShell } from '@/components/app-shell';
 import { AppBanners } from '@/components/app-banners';
 import OnboardingChecklist from '@/components/onboarding-checklist';
@@ -11,15 +11,36 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!userId) redirect('/sign-in');
 
   const clerkUser = await currentUser();
-  const dbUser = await prisma.user.findUnique({ where: { clerkId: userId }, select: { hasOnboarded: true } });
-  if (dbUser?.hasOnboarded === false) redirect('/onboarding');
+  const synced = await syncUserFromClerk(userId, {
+    entryPath: '/app',
+    source: 'app_layout',
+    clerkUserSnapshot: clerkUser
+      ? {
+          emailAddresses: clerkUser.emailAddresses,
+          primaryEmailAddressId: clerkUser.primaryEmailAddressId,
+          firstName: clerkUser.firstName,
+          lastName: clerkUser.lastName,
+          username: clerkUser.username,
+          imageUrl: clerkUser.imageUrl,
+          externalAccounts: clerkUser.externalAccounts,
+        }
+      : undefined,
+  }).catch(() => null);
+  if (synced?.user.hasOnboarded === false) redirect('/onboarding');
+
+  const primaryEmail =
+    clerkUser?.emailAddresses?.find(
+      (entry) => entry.id === clerkUser.primaryEmailAddressId,
+    )?.emailAddress ??
+    clerkUser?.emailAddresses?.[0]?.emailAddress ??
+    '';
 
   const userData = clerkUser
     ? {
         firstName: clerkUser.firstName,
         lastName: clerkUser.lastName,
         imageUrl: clerkUser.imageUrl,
-        email: clerkUser.emailAddresses?.[0]?.emailAddress ?? '',
+        email: primaryEmail,
         id: clerkUser.id,
       }
     : null;

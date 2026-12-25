@@ -7,6 +7,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { getUserByClerkId } from "@/lib/get-user";
 import { getPlan, hasFeature } from "@/lib/plans";
 import { getByokKeys } from "@/lib/byok-resolver";
+import { getSecret } from "@/lib/secrets";
 
 export async function POST(req: NextRequest) {
   try {
@@ -28,7 +29,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Too many requests. Try again shortly." }, { status: 429 });
     }
 
-    const { query } = await req.json();
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    }
+    const query = (body as { query?: unknown } | null)?.query;
 
     if (!query) {
       return NextResponse.json({ error: "query required" }, { status: 400 });
@@ -39,6 +46,15 @@ export async function POST(req: NextRequest) {
 
     const userId = user.id;
     const byok = await getByokKeys(user.id);
+    const openaiKey = byok.openaiKey || getSecret("OPENAI_API_KEY");
+    const groqKey = byok.groqKey || getSecret("GROQ_API_KEY");
+    if (!openaiKey && !groqKey) {
+      return NextResponse.json(
+        { error: "AI chat requires an OpenAI or Groq API key. Add one in Settings → API Keys or server env vars." },
+        { status: 503 },
+      );
+    }
+
     const kg = new KnowledgeGraphService();
 
     // ponytail: RAG retrieval — embed the query, fetch top-5 similar calls
@@ -46,15 +62,24 @@ export async function POST(req: NextRequest) {
     // Falls back to the 5 most recent calls if embeddings aren't indexed
     // yet (e.g. calls uploaded before indexing existed) or embedding fails.
     let retrieved: { id: string; filename: string; title: string | null; summary: string | null; transcript: string | null }[] = [];
-    try {
-      retrieved = await kg.searchByQuery(query, userId, 5, byok.openaiKey, true);
-    } catch (err) {
-      console.error("RAG retrieval failed, falling back to recent calls:", err);
+    if (openaiKey) {
+      try {
+        retrieved = await kg.searchByQuery(query, userId, 5, byok.openaiKey, true);
+      } catch (err) {
+        console.error("RAG retrieval failed, falling back to recent calls:", err);
+      }
     }
 
     if (retrieved.length === 0) {
       const recent = await prisma.call.findMany({
-        where: { userId },
+        where: user.teamId
+          ? {
+              OR: [
+                { userId },
+                { teamId: user.teamId, sharedWithTeam: true },
+              ],
+            }
+          : { userId },
         select: { id: true, filename: true, title: true, summary: true, transcript: true, createdAt: true },
         orderBy: { createdAt: "desc" },
         take: 5,
@@ -62,7 +87,10 @@ export async function POST(req: NextRequest) {
       retrieved = recent;
     }
 
-    const openai = createOpenAIClient();
+    const openai = openaiKey
+      ? createOpenAIClient({ apiKey: openaiKey })
+      : createOpenAIClient({ apiKey: groqKey, baseURL: "https://api.groq.com/openai/v1" });
+    const model = openaiKey ? "gpt-4o-mini" : "openai/gpt-oss-120b";
 
     const callContext = retrieved.map(c => ({
       title: c.title,
@@ -83,7 +111,7 @@ ${JSON.stringify(callContext, null, 2)}
 Respond concisely in plain text.`;
 
     const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
+      model,
       messages: [
         { role: "system", content: "You analyze sales call transcripts and answer questions about meeting content. Be specific and reference actual calls." },
         { role: "user", content: prompt },

@@ -25,7 +25,7 @@ export function canManageCall(viewer: CallViewer, call: CallAccessRecord): boole
   if (viewer.id === call.userId) return true;
 
   return Boolean(
-    viewer.teamRole === 'ADMIN' &&
+    (viewer.teamRole === 'ADMIN' || viewer.teamRole === 'OWNER') &&
       viewer.teamId &&
       call.teamId &&
       viewer.teamId === call.teamId,

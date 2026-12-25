@@ -349,6 +349,63 @@ describe("POST /api/team", () => {
     expect(mockPrisma.user.count).toHaveBeenCalledWith({ where: { teamId: "t_1" } });
     expect(mockPrisma.team.create).not.toHaveBeenCalled();
   });
+
+  it("retries a Serializable transaction once after a P2034 write conflict", async () => {
+    mockGetUser.mockResolvedValueOnce({
+      id: "user_1",
+      teamId: "t_1",
+      plan: "PRO",
+      name: "Alice",
+      email: "a@x.com",
+    } as any);
+    mockRequireRole.mockResolvedValueOnce({ userRole: "ADMIN", allowed: true });
+    mockPrisma.user.findUnique.mockResolvedValueOnce({
+      id: "user_2",
+      email: "b@x.com",
+      teamId: null,
+    } as any);
+    mockPrisma.team.findUnique.mockResolvedValueOnce({ id: "t_1", owner: { plan: "PRO" } });
+    mockPrisma.user.count.mockResolvedValueOnce(3);
+    mockPrisma.team.findUnique.mockResolvedValueOnce({
+      id: "t_1",
+      name: "Acme Team",
+      slug: "team-1",
+      members: [{ id: "user_2", name: null, email: "b@x.com", teamRole: "MEMBER", avatar: null }],
+    } as any);
+
+    const defaultTransaction = mockPrisma.$transaction.getMockImplementation() as (
+      fn: (client: unknown) => Promise<unknown>,
+      opts?: unknown,
+    ) => Promise<unknown>;
+    let attempts = 0;
+    mockPrisma.$transaction.mockImplementation(async (fn, opts) => {
+      attempts += 1;
+      if (attempts === 1) throw Object.assign(new Error("write conflict"), { code: "P2034" });
+      return defaultTransaction(fn, opts);
+    });
+
+    const r = await POST(postRequest({ email: "b@x.com" }));
+    expect(r.status).toBe(200);
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns 409 after exhausting P2034 retries on a Serializable transaction", async () => {
+    mockGetUser.mockResolvedValueOnce({
+      id: "user_1",
+      teamId: null,
+      plan: "PRO",
+      name: "Alice",
+      email: "a@x.com",
+    } as any);
+    mockPrisma.$transaction.mockRejectedValue(
+      Object.assign(new Error("write conflict"), { code: "P2034" }),
+    );
+
+    const r = await POST(postRequest({ email: "b@x.com" }));
+    expect(r.status).toBe(409);
+    await expect(r.json()).resolves.toEqual({ error: "Team membership changed. Please retry." });
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe("DELETE /api/team", () => {

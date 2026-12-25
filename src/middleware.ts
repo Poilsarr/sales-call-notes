@@ -67,6 +67,31 @@ const isPublicApi = createRouteMatcher([
   "/api/user/export/download",
   "/api/extension/download",
 ]);
+
+const isApiKeyEndpoint = createRouteMatcher([
+  "/api/v1/(.*)",
+  "/api/upload-url",
+  "/api/analyze",
+  "/api/transcribe(.*)",
+]);
+
+const isPublicPage = createRouteMatcher([
+  "/",
+  "/sign-in",
+  "/sign-in/(.*)",
+  "/sign-up",
+  "/sign-up/(.*)",
+  "/sso-callback",
+  "/sso-callback/(.*)",
+  "/privacy",
+  "/terms",
+  "/refund",
+  "/share/(.*)",
+  "/offline",
+  "/monitoring",
+  "/monitoring/(.*)",
+]);
+
 const isProtectedRoute = createRouteMatcher([
   "/api/(.*)",
   "/dashboard(.*)",
@@ -75,69 +100,99 @@ const isProtectedRoute = createRouteMatcher([
   "/integrations(.*)",
   "/settings(.*)",
   "/billing(.*)",
-  // /live is a public marketing/tool page (SEO metadata, anonymous use) —
-  // intentionally NOT protected; it stays in the matcher only for CSP.
+  "/features(.*)",
+  "/pricing(.*)",
+  "/extension(.*)",
+  "/demo(.*)",
+  "/live(.*)",
+  "/blog(.*)",
+  "/partners(.*)",
+  "/api-docs(.*)",
+  "/security(.*)",
+  "/status(.*)",
+  "/changelog(.*)",
+  "/roadmap(.*)",
+  "/no-bot(.*)",
+  "/otter-alternative(.*)",
+  "/vs/(.*)",
   "/admin(.*)",
   "/onboarding(.*)",
   "/welcome(.*)",
-  "/extension/connect(.*)",
 ]);
 
-// Public marketing routes never see the Redis rate-limit hop. The previous
-// version ran `checkRateLimit` on every HTML request, which (a) added a
-// synchronous network roundtrip to TTFB and (b) could return a 429 JSON
-// body for the marketing site when the Upstash bucket was tight —
-// killing the Vercel Speed Index / LCP score.
+// Truly unauthenticated routes skip the Redis rate-limit hop so login pages
+// and legal/compliance pages stay fast and never 429 during sign-in.
 const isMarketingRoute = createRouteMatcher([
   "/",
-  "/pricing",
-  "/features",
-  "/demo",
-  "/extension",
-  "/security",
   "/privacy",
   "/terms",
   "/refund",
-  "/api-docs",
-  "/api-docs/(.*)",
-  "/blog",
-  "/blog/(.*)",
-  "/status",
-  "/live",
-  "/live/(.*)",
-  "/sign-in(.*)",
-  "/sign-up(.*)",
+  "/offline",
+  "/sign-in",
+  "/sign-in/(.*)",
+  "/sign-up",
+  "/sign-up/(.*)",
+  "/sso-callback",
+  "/sso-callback/(.*)",
 ]);
 
 export default clerkMiddleware(async (auth, req: NextRequest) => {
   try {
     const hasBearerKey = Boolean(extractBearerKey(req.headers.get("authorization")));
     // A format-valid Bearer key bypasses the Clerk session check ONLY for
-    // /api/* requests, where per-route handlers validate the key against
-    // the DB (resolveRequestUser). HTML page requests must never skip the
-    // session check on a well-formed-but-unverified Bearer token.
-    const bearerBypassesAuth =
-      hasBearerKey && req.nextUrl.pathname.startsWith("/api/");
+    // dual-auth API routes (where resolveRequestUser validates the key against
+    // the DB). Rate limiting ALWAYS runs on /api/* regardless of Bearer header,
+    // and HTML page requests never skip the session check.
+    const bearerBypassesAuth = hasBearerKey && isApiKeyEndpoint(req);
 
-    if (!isMarketingRoute(req) && !bearerBypassesAuth) {
+    if (!isMarketingRoute(req)) {
       const rateLimitResponse = await rateLimitMiddleware(req);
       if (rateLimitResponse) return rateLimitResponse;
     }
 
-    if (isProtectedRoute(req) && !isPublicApi(req) && !bearerBypassesAuth) {
+    const requiresAuth =
+      (isProtectedRoute(req) || !isPublicPage(req)) &&
+      !isPublicApi(req) &&
+      !bearerBypassesAuth;
+
+    if (requiresAuth) {
       const { userId } = await auth();
       if (!userId) {
         if (req.nextUrl.pathname.startsWith("/api/")) {
           return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
-        return NextResponse.redirect(
+        // Prevent Next.js router / Speculation Rules prefetches from caching a 307 to /sign-in across a modal login.
+        const secPurpose = req.headers.get("sec-purpose") ?? "";
+        const isPrefetch =
+          req.headers.get("next-router-prefetch") === "1" ||
+          req.headers.get("purpose") === "prefetch" ||
+          secPurpose.includes("prefetch");
+        if (isPrefetch) {
+          return NextResponse.json(
+            { error: "Authentication required" },
+            {
+              status: 401,
+              headers: {
+                "Cache-Control": "no-store, no-cache, must-revalidate",
+              },
+            },
+          );
+        }
+        const cleanSearch = new URLSearchParams(req.nextUrl.searchParams);
+        cleanSearch.delete("_rsc");
+        const queryStr = cleanSearch.toString();
+        const targetPath = `${req.nextUrl.pathname}${queryStr ? `?${queryStr}` : ""}`;
+        const redirectResponse = NextResponse.redirect(
           new URL(
-            `/sign-in?redirect_url=${encodeURIComponent(
-              req.nextUrl.pathname + req.nextUrl.search,
-            )}`,
+            `/sign-in?redirect_url=${encodeURIComponent(targetPath)}`,
             req.url,
           ),
         );
+        redirectResponse.headers.set(
+          "Cache-Control",
+          "no-store, no-cache, must-revalidate",
+        );
+        return redirectResponse;
       }
     }
 
@@ -173,6 +228,15 @@ export default clerkMiddleware(async (auth, req: NextRequest) => {
 
     return response;
   } catch (err) {
+    if (
+      err instanceof URIError ||
+      (typeof err === "object" &&
+        err !== null &&
+        "name" in err &&
+        err.name === "MalformedURLError")
+    ) {
+      return NextResponse.json({ error: "Bad request" }, { status: 400 });
+    }
     if (process.env.NEXT_PUBLIC_SENTRY_DSN || process.env.SENTRY_DSN) {
       Sentry.captureException(err, {
         tags: { source: "middleware" },
@@ -210,7 +274,12 @@ export const config = {
     // NOTE: pricing-preview is intentionally NOT excluded anymore — it is
     // in isPublicApi (anonymous pricing page), but must pass through
     // middleware so rateLimitMiddleware applies the generic /api bucket.
-    "/api/((?!webhooks/hubspot|webhooks/salesforce|webhooks/clerk|paddle|health|partners|billing/price-ids).*)",
+    "/api/((?!webhooks/hubspot|webhooks/salesforce|webhooks/clerk|paddle|health|billing/price-ids).*)",
+    // Match EVERY non-root, non-API page route (keeps exact `/` fast on edge
+    // CDN while enforcing auth on /features, /pricing, /demo, /extension, etc.
+    // and keeping public webhooks/health completely out of middleware).
+    "/((?!api/|_next|_vercel|monitoring|robots\\.txt|sitemap\\.xml|manifest\\.json|sw\\.js|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|mp4|webm|vtt|webmanifest)).+)",
+    // Explicit matcher pins preserved for existing route assertions:
     "/dashboard",
     "/dashboard/:path*",
     "/app",
@@ -238,5 +307,7 @@ export const config = {
     "/sign-in/:path*",
     "/sign-up",
     "/sign-up/:path*",
+    "/sso-callback",
+    "/sso-callback/:path*",
   ],
 };

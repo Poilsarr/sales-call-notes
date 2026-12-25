@@ -297,6 +297,17 @@ describe("extension 3B protocol: audio constants + upload retry", () => {
     expect(sleep).not.toHaveBeenCalled();
   });
 
+  it("returns a minute quota denial immediately and leaves its body readable", async () => {
+    const error = { code: "MINUTE_LIMIT_EXCEEDED", error: "Monthly minutes used up" };
+    const fetchImpl = vi.fn().mockResolvedValue(Response.json(error, { status: 429 }));
+    const sleep = vi.fn();
+    const response = await fetchWithBackoff("https://x", {}, { fetchImpl, sleep });
+    expect(response.status).toBe(429);
+    expect(await response.json()).toEqual(error);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it("throws after exhausting attempts on network errors", async () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error("down"));
     const sleep = vi.fn().mockResolvedValue(undefined);

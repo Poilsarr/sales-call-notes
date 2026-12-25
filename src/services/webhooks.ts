@@ -25,16 +25,14 @@ export interface WebhookPayload {
   };
 }
 
+import { isSafeWebhookUrl, isHttpsUrl } from "@/lib/webhook-url";
+
+export { isSafeWebhookUrl, isHttpsUrl };
+
 export const WEBHOOK_TIMEOUT_MS = 5000;
 export const WEBHOOK_USER_AGENT = "Gauge-Webhook/1.0";
 export const MAX_BACKOFF_MINUTES = 60;
 export const MAX_LAST_ERROR_CHARS = 500;
-
-/** HTTPS-only guard (SSRF mitigation). Rejects http:// and non-URLs. */
-export function isHttpsUrl(url: string | null | undefined): boolean {
-  if (!url || typeof url !== "string") return false;
-  return url.startsWith("https://");
-}
 
 /**
  * An endpoint's `events` column is a comma-separated allow-list

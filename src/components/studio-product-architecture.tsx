@@ -154,7 +154,7 @@ export function StudioProductArchitecture() {
               </span>
             </div>
 
-            <Link href="/extension" className="pd-cta pd-cta--orange">
+            <Link href="/extension" prefetch={false} className="pd-cta pd-cta--orange">
               <Globe size={15} strokeWidth={2} />
               <span>Install Chrome Extension</span>
               <ArrowRight size={14} strokeWidth={2.4} />
@@ -267,7 +267,7 @@ export function StudioProductArchitecture() {
               </span>
             </div>
 
-            <Link href="/demo" className="pd-cta pd-cta--ghost">
+            <Link href="/demo" prefetch={false} className="pd-cta pd-cta--ghost">
               <Database size={15} strokeWidth={2} />
               <span>Try Interactive Web Sandbox</span>
               <ArrowRight size={14} strokeWidth={2.4} />

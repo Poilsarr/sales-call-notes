@@ -16,6 +16,7 @@ type BillingUser = {
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   unmarshal: vi.fn(),
+  subscriptionGet: vi.fn(),
   captureApiError: vi.fn(),
   getUserByClerkId: vi.fn(),
   seal: {
@@ -30,7 +31,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ default: { ...mocks.seal, $transaction: mocks.transaction } }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/get-user", () => ({ getUserByClerkId: mocks.getUserByClerkId }));
-vi.mock("@/lib/paddle", () => ({ getPaddleClient: () => ({ webhooks: { unmarshal: mocks.unmarshal } }) }));
+vi.mock("@/lib/paddle", () => ({
+  getPaddleClient: () => ({
+    webhooks: { unmarshal: mocks.unmarshal },
+    subscriptions: { get: mocks.subscriptionGet },
+  }),
+}));
 vi.mock("@/lib/secrets", () => ({ getSecret: () => "webhook-test-secret" }));
 vi.mock("@/lib/sentry", () => ({ captureApiError: mocks.captureApiError }));
 
@@ -106,6 +112,7 @@ beforeEach(() => {
 
   mocks.auth.mockResolvedValue({ userId: user.clerkId });
   mocks.getUserByClerkId.mockImplementation(async () => ({ ...user }));
+  mocks.subscriptionGet.mockRejectedValue(new Error("Paddle unavailable"));
   mocks.seal.user.findUnique.mockImplementation(async ({ where }) =>
     Object.entries(where).every(([key, value]) => user[key as keyof BillingUser] === value) ? { ...user } : null,
   );
@@ -278,5 +285,201 @@ describe("Paddle webhook and stored entitlements", () => {
     }));
     expect(mocks.seal.user.update).not.toHaveBeenCalled();
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("allows new checkout for paused, refunded, and canceled subscriptions but blocks active/past_due/trialing", async () => {
+    user = {
+      ...user,
+      plan: "PRO",
+      subscriptionPlan: "PRO",
+      paddleCustomerId: "ctm_123",
+      paddleSubscriptionId: "sub_123",
+      subscriptionStatus: "active",
+    };
+
+    for (const status of ["active", "trialing", "past_due"]) {
+      user.subscriptionStatus = status;
+      const blocked = await billingCheckout(webhookRequest({ plan: "pro", cycle: "monthly" }));
+      expect(blocked.status, status).toBe(409);
+      await expect(blocked.json()).resolves.toMatchObject({ manageSubscription: true });
+    }
+
+    for (const status of ["canceled", "refunded", "paused"]) {
+      user.subscriptionStatus = status;
+      const allowed = await billingCheckout(webhookRequest({ plan: "pro", cycle: "monthly" }));
+      expect(allowed.status, status).toBe(200);
+      const body = await allowed.json();
+      expect(body).toMatchObject({ checkoutId: expect.any(String), priceId });
+      expect(mocks.seal.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ action: "PADDLE_CHECKOUT_STARTED" }),
+      }));
+    }
+  });
+
+  it("records transaction.payment_failed for audit without changing entitlement", async () => {
+    await deliver(subscription());
+    mocks.seal.auditLog.create.mockClear();
+    mocks.seal.user.update.mockClear();
+    mocks.seal.apiKey.updateMany.mockClear();
+
+    const failed = {
+      eventId: "event_payment_failed",
+      eventType: "transaction.payment_failed",
+      occurredAt: "2026-12-22T00:09:00Z",
+      data: {
+        id: "txn_failed_1",
+        status: "failed",
+        customerId: "ctm_123",
+        subscriptionId: "sub_123",
+      },
+    };
+    expect((await deliver(failed)).status).toBe(200);
+    await expect((await deliver(failed)).json()).resolves.toMatchObject({ received: true });
+    expect(mocks.seal.user.update).not.toHaveBeenCalled();
+    expect(mocks.seal.apiKey.updateMany).not.toHaveBeenCalled();
+    expect(user).toMatchObject({ plan: "PRO", subscriptionStatus: "active" });
+    expect(mocks.seal.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: user.id,
+        action: "PADDLE_PAYMENT_FAILED",
+        entityId: "txn_failed_1",
+        entityType: "Transaction",
+        metadata: expect.objectContaining({
+          eventId: "event_payment_failed",
+          eventType: "transaction.payment_failed",
+          customerId: "ctm_123",
+          subscriptionId: "sub_123",
+          status: "failed",
+        }),
+      }),
+    });
+  });
+
+  it("reconciles a missed activation webhook from Paddle during sync", async () => {
+    user = { ...user, plan: "FREE", subscriptionStatus: null, subscriptionPlan: null,
+      paddleCustomerId: "ctm_123", paddleSubscriptionId: "sub_123" };
+    mocks.subscriptionGet.mockResolvedValueOnce({
+      id: "sub_123",
+      status: "active",
+      customerId: "ctm_123",
+      items: [{ price: { id: priceId } }],
+      canceledAt: null,
+      scheduledChange: null,
+    });
+
+    const response = await billingSync(webhookRequest({}));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ success: true, synced: true, plan: "pro" });
+    expect(mocks.subscriptionGet).toHaveBeenCalledWith("sub_123");
+    expect(mocks.transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: "Serializable",
+    });
+    expect(user).toMatchObject({
+      plan: "PRO",
+      subscriptionStatus: "active",
+      subscriptionPlan: "PRO",
+      credits: 999,
+    });
+    expect(mocks.seal.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        action: "PADDLE_SUBSCRIPTION_STATE",
+        metadata: expect.objectContaining({ eventType: "billing.sync", plan: "PRO", status: "active" }),
+      }),
+    }));
+  });
+
+  it("revokes API keys and drops plan when sync observes a paused subscription", async () => {
+    user = { ...user, plan: "PRO", subscriptionStatus: "active", subscriptionPlan: "PRO",
+      paddleCustomerId: "ctm_123", paddleSubscriptionId: "sub_123", credits: 999 };
+    mocks.subscriptionGet.mockResolvedValueOnce({
+      id: "sub_123",
+      status: "paused",
+      customerId: "ctm_123",
+      items: [{ price: { id: priceId } }],
+      canceledAt: null,
+      scheduledChange: null,
+    });
+
+    const response = await billingSync(webhookRequest({}));
+    await expect(response.json()).resolves.toMatchObject({ success: true, synced: false, plan: "free" });
+    expect(user).toMatchObject({ plan: "FREE", subscriptionStatus: "paused", credits: 5 });
+    expect(mocks.seal.apiKey.updateMany).toHaveBeenCalledWith({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it("falls back to stored state when Paddle is unavailable during sync", async () => {
+    user = { ...user, plan: "FREE", subscriptionStatus: null, subscriptionPlan: null,
+      paddleCustomerId: "ctm_123", paddleSubscriptionId: "sub_123" };
+    mocks.subscriptionGet.mockRejectedValueOnce(new Error("upstream timeout"));
+
+    const response = await billingSync(webhookRequest({}));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      success: true, synced: false, plan: "free",
+    });
+    expect(mocks.captureApiError).toHaveBeenCalledWith(
+      "/api/billing/sync",
+      expect.any(Error),
+      { phase: "reconcile" },
+    );
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(user).toMatchObject({ plan: "FREE", subscriptionStatus: null });
+  });
+
+  it("discards a stale sync snapshot via the subscription audit guard", async () => {
+    user = { ...user, plan: "FREE", subscriptionStatus: null, subscriptionPlan: null,
+      paddleCustomerId: "ctm_123", paddleSubscriptionId: "sub_123" };
+    state = { occurredAt: "2026-12-23T00:00:00.000Z" };
+    mocks.subscriptionGet.mockResolvedValueOnce({
+      id: "sub_123",
+      status: "active",
+      customerId: "ctm_123",
+      items: [{ price: { id: priceId } }],
+      canceledAt: null,
+      scheduledChange: null,
+      updatedAt: "2026-12-22T00:00:00.000Z",
+    });
+
+    await expect((await billingSync(webhookRequest({}))).json())
+      .resolves.toMatchObject({ synced: false, plan: "free" });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.seal.user.update).not.toHaveBeenCalled();
+    expect(user.plan).toBe("FREE");
+  });
+
+  it("applies a new active subscription after a pause so re-checkout restores access", async () => {
+    await deliver(subscription());
+    await deliver(subscription("subscription.paused", "paused", 2));
+    expect(user).toMatchObject({ plan: "FREE", subscriptionStatus: "paused" });
+    expect(mocks.seal.apiKey.updateMany).toHaveBeenCalledTimes(1);
+
+    const renewal = subscription("subscription.activated", "active", 3);
+    renewal.data.id = "sub_renewed";
+    expect((await deliver(renewal)).status).toBe(200);
+    expect(user).toMatchObject({
+      plan: "PRO",
+      subscriptionStatus: "active",
+      subscriptionPlan: "PRO",
+      paddleSubscriptionId: "sub_renewed",
+      credits: 999,
+    });
+  });
+
+  it("retries the serializable webhook transaction on P2034", async () => {
+    const event = subscription();
+    const txImpl = mocks.transaction.getMockImplementation()!;
+    let calls = 0;
+    mocks.transaction.mockImplementation(async (callback, options) => {
+      calls += 1;
+      if (calls === 1) throw Object.assign(new Error("write conflict"), { code: "P2034" });
+      return txImpl(callback, options);
+    });
+
+    expect((await deliver(event)).status).toBe(200);
+    expect(mocks.transaction).toHaveBeenCalledTimes(2);
+    expect(receipts.has(event.eventId)).toBe(true);
+    expect(user.plan).toBe("PRO");
   });
 });

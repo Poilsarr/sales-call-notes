@@ -63,7 +63,8 @@ export default function ZapierSetupPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: hookUrl }),
       });
-      if (!res.ok) throw new Error("Webhook registration failed");
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(data?.error || "Webhook registration failed");
       toast.success("Hook URL registered. Next analyzed call will trigger your Zap.");
       setSubmitted(true);
       setHookUrl("");

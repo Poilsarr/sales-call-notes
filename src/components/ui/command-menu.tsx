@@ -2,6 +2,9 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { useUser } from "@clerk/nextjs";
+import { useAuthGate } from "@/components/auth-gate-provider";
+import { isPublicPagePath } from "@/lib/auth-redirect";
 import { cn } from "@/lib/cn";
 import {
   LayoutDashboard,
@@ -38,10 +41,11 @@ const commands: Command[] = [
 
 export function CommandMenu() {
   const router = useRouter();
+  const { user, isLoaded } = useUser();
+  const authGate = useAuthGate();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const activeIndexRef = useRef(0);
 
   const filtered = query.trim()
     ? commands.filter((c) =>
@@ -53,13 +57,20 @@ export function CommandMenu() {
     (href: string) => {
       setOpen(false);
       setQuery("");
+      if (!isLoaded || (!user && !isPublicPagePath(href))) {
+        if (authGate) {
+          authGate.openAuthGate(href);
+          return;
+        }
+      }
       router.push(href);
     },
-    [router],
+    [router, isLoaded, user, authGate],
   );
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      if (authGate?.isOpen) return;
       if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setOpen((prev) => !prev);
@@ -68,7 +79,7 @@ export function CommandMenu() {
     };
     document.addEventListener("keydown", down);
     return () => document.removeEventListener("keydown", down);
-  }, []);
+  }, [authGate?.isOpen]);
 
   useEffect(() => {
     if (open && inputRef.current) {
@@ -92,6 +103,9 @@ export function CommandMenu() {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quick command menu"
       className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh]"
       onClick={() => { setOpen(false); setQuery(""); }}
     >
@@ -105,12 +119,13 @@ export function CommandMenu() {
         )}
       >
         <div className="flex items-center gap-3 border-b border-gray-800 px-4">
-          <span className="text-white/40 text-sm">⌘</span>
+          <span className="text-white/40 text-sm" aria-hidden="true">⌘</span>
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Type a command or search..."
+            aria-label="Type a command or search"
             className="flex-1 bg-transparent py-4 text-sm text-white placeholder:text-white/30 outline-none"
           />
         </div>
@@ -123,8 +138,8 @@ export function CommandMenu() {
           {filtered.map((cmd) => (
             <button
               key={cmd.id}
+              type="button"
               onClick={() => handleSelect(cmd.href)}
-              onMouseEnter={() => { activeIndexRef.current = commands.indexOf(cmd); }}
               className={cn(
                 "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors",
                 "text-white/70 hover:text-white hover:bg-white/5",

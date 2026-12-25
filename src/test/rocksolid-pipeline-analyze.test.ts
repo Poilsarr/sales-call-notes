@@ -17,6 +17,9 @@ const m = vi.hoisted(() => ({
   webhookTrigger: vi.fn(),
   hubspotSync: vi.fn(),
   salesforceSync: vi.fn(),
+  teamsSync: vi.fn(),
+  teamsCtor: vi.fn(),
+  getIntegrationAccess: vi.fn(),
   callCreate: vi.fn(),
   callUpdate: vi.fn(),
   callInsightUpsert: vi.fn(),
@@ -25,19 +28,23 @@ const m = vi.hoisted(() => ({
 
 vi.mock("@/lib/resolve-request-user", () => ({ resolveRequestUser: m.resolveUser }));
 vi.mock("@/lib/byok-resolver", () => ({ getByokKeys: m.getByokKeys }));
-vi.mock("@/lib/prisma", () => ({
-  default: {
-    call: { create: m.callCreate, count: vi.fn().mockResolvedValue(1), update: m.callUpdate },
-    callInsight: { upsert: m.callInsightUpsert },
-    knowledgeEntity: { upsert: vi.fn().mockResolvedValue({}), findUnique: vi.fn().mockResolvedValue(null) },
-    knowledgeRelation: { create: vi.fn() },
-    integration: { findMany: m.integrationFindMany },
-    vocabularyEntry: { findMany: vi.fn().mockResolvedValue([]) },
-    trackedCompetitor: { findMany: vi.fn().mockResolvedValue([]) },
-    team: { findUnique: vi.fn().mockResolvedValue({ companyName: null }) },
-    user: { update: vi.fn() },
-  },
-}));
+vi.mock("@/lib/prisma", () => {
+  const call = { aggregate: async () => ({ _sum: { duration: 0 } }), create: m.callCreate, count: vi.fn().mockResolvedValue(1), update: m.callUpdate };
+  return {
+    default: {
+      call,
+      $transaction: (run: (tx: unknown) => unknown) => run({ call }),
+      callInsight: { upsert: m.callInsightUpsert },
+      knowledgeEntity: { upsert: vi.fn().mockResolvedValue({}), findUnique: vi.fn().mockResolvedValue(null) },
+      knowledgeRelation: { create: vi.fn() },
+      integration: { findMany: m.integrationFindMany },
+      vocabularyEntry: { findMany: vi.fn().mockResolvedValue([]) },
+      trackedCompetitor: { findMany: vi.fn().mockResolvedValue([]) },
+      team: { findUnique: vi.fn().mockResolvedValue({ companyName: null }) },
+      user: { update: vi.fn() },
+    },
+  };
+});
 vi.mock("@/services/ai/transcription-v2", () => ({
   TranscriptionServiceV2: class { transcribe = m.transcribe; },
 }));
@@ -68,7 +75,8 @@ vi.mock("@/services/ai/diarization", () => ({
 vi.mock("@/services/validation/file-validation", () => ({
   FileValidationService: class { validate = m.validate; },
 }));
-vi.mock("@/services/call-retention", () => ({ enforceCallRetention: m.enforceRetention }));
+vi.mock("@/services/call-retention", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/services/call-retention")>(), enforceCallRetention: m.enforceRetention }));
 vi.mock("@/services/slack", () => ({ SlackService: class {} }));
 vi.mock("@/services/webhooks", () => ({
   WebhookService: class { trigger = m.webhookTrigger; },
@@ -80,8 +88,17 @@ vi.mock("@/services/crm/hubspot", () => ({
 vi.mock("@/services/crm/salesforce", () => ({
   SalesforceService: class { syncCall = m.salesforceSync; },
 }));
+vi.mock("@/services/crm/teams", () => ({
+  TeamsService: class {
+    constructor(...args: any[]) { m.teamsCtor(...args); }
+    syncCall = m.teamsSync;
+  },
+}));
 vi.mock("@/lib/audit-logger", () => ({ logAuditAction: vi.fn() }));
-vi.mock("@/lib/integrations/token-refresh", () => ({ refreshIntegrationToken: vi.fn() }));
+vi.mock("@/lib/integrations/token-refresh", () => ({
+  refreshIntegrationToken: vi.fn(),
+  getIntegrationAccess: m.getIntegrationAccess,
+}));
 vi.mock("@/lib/posthog-server", () => ({ captureServerEvent: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/lib/transcription-options", () => ({
   parseRemoveFillers: vi.fn().mockReturnValue(true),
@@ -130,7 +147,7 @@ function jsonRequest(): Request {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      blobUrl: "https://test.private.blob.vercel-storage.com/call.wav",
+      blobUrl: "https://test.private.blob.vercel-storage.com/uploads/user-1/call.wav",
       filename: "call.wav",
       removeFillers: true,
     }),
@@ -181,6 +198,8 @@ beforeEach(() => {
   m.diarize.mockRejectedValue(new Error("deepgram unavailable"));
   m.hubspotSync.mockResolvedValue({ contactId: "ct_9", dealId: "deal_9" });
   m.salesforceSync.mockResolvedValue({ opportunityId: "opp_9" });
+  m.teamsSync.mockResolvedValue({ taskId: "task_9" });
+  m.getIntegrationAccess.mockResolvedValue({ accessToken: "teams-token", planId: "plan-1" });
   global.fetch = vi.fn().mockResolvedValue(new Response(new Uint8Array(4096).buffer, { status: 200 }));
 });
 
@@ -228,12 +247,54 @@ describe("POST /api/analyze honest flags (ROCKSOLID)", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(m.hubspotSync).toHaveBeenCalledTimes(1);
-    expect(m.hubspotSync).toHaveBeenCalledWith(expect.objectContaining({ id: "call-1" }));
+    expect(m.hubspotSync).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "call-1" }),
+      expect.objectContaining({ onRecordCreated: expect.any(Function) }),
+    );
     expect(m.callUpdate).toHaveBeenCalledWith({
       where: { id: "call-1" },
       data: { crmSynced: true, crmProvider: "hubspot", crmRecordId: "deal_9" },
     });
     expect(body.crmErrors).toEqual([]);
+  });
+
+  it("auto-syncs Teams via TeamsService, stamps the task ID immediately, and gates on crm_sync_teams", async () => {
+    setUser("t1");
+    m.integrationFindMany.mockResolvedValue([{ provider: "teams", enabled: true }]);
+    m.teamsSync.mockImplementation(async (_call: any, _token: string, _planId: any, options: any) => {
+      await options?.onRecordCreated?.("task_9");
+      return { taskId: "task_9" };
+    });
+
+    const res = await POST(jsonRequest());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.crmErrors).toEqual([]);
+    expect(m.integrationFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          teamId: "t1",
+          enabled: true,
+          provider: { in: ["hubspot", "salesforce", "teams"] },
+        }),
+      }),
+    );
+    expect(m.getIntegrationAccess).toHaveBeenCalledWith("t1", "teams");
+    expect(m.teamsCtor).toHaveBeenCalledWith("plan-1", "t1");
+    expect(m.teamsSync).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "call-1" }),
+      "teams-token",
+      undefined,
+      expect.objectContaining({ onRecordCreated: expect.any(Function) }),
+    );
+    expect(m.callUpdate).toHaveBeenCalledWith({
+      where: { id: "call-1" },
+      data: { crmProvider: "teams", crmRecordId: "task_9" },
+    });
+    expect(m.callUpdate).toHaveBeenCalledWith({
+      where: { id: "call-1" },
+      data: { crmSynced: true, crmProvider: "teams", crmRecordId: "task_9" },
+    });
   });
 
   it("skips auto-CRM after the user's plan loses CRM access", async () => {
@@ -243,6 +304,23 @@ describe("POST /api/analyze honest flags (ROCKSOLID)", () => {
     expect(res.status).toBe(200);
     expect(m.hubspotSync).not.toHaveBeenCalled();
     expect(m.salesforceSync).not.toHaveBeenCalled();
+    expect(m.teamsSync).not.toHaveBeenCalled();
+    expect(m.getIntegrationAccess).not.toHaveBeenCalled();
+  });
+
+  it("auto-CRM Teams auth failure is collected in crmErrors and does not fail the call", async () => {
+    setUser("t1");
+    m.integrationFindMany.mockResolvedValue([{ provider: "teams", enabled: true }]);
+    m.getIntegrationAccess.mockResolvedValue(null);
+    const res = await POST(jsonRequest());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.crmErrors).toHaveLength(1);
+    expect(body.crmErrors[0]).toContain("teams");
+    expect(m.teamsSync).not.toHaveBeenCalled();
+    expect(m.callUpdate).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ crmSynced: true }) })
+    );
   });
 
   it("auto-CRM failure is collected in crmErrors and does not fail the call", async () => {

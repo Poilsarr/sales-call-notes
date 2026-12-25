@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import crypto from 'crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
   mockAuth,
@@ -10,6 +10,8 @@ const {
   mockFindFirst,
   mockCreate,
   mockUpdate,
+  mockUpdateMany,
+  mockLogAuditAction,
   mockTeamCreate,
   mockUserUpdate,
   mockGetSecret,
@@ -25,6 +27,8 @@ const {
   mockFindFirst: vi.fn(),
   mockCreate: vi.fn(),
   mockUpdate: vi.fn(),
+  mockUpdateMany: vi.fn(),
+  mockLogAuditAction: vi.fn(),
   mockTeamCreate: vi.fn(),
   mockUserUpdate: vi.fn(),
   mockGetSecret: vi.fn(),
@@ -53,6 +57,7 @@ vi.mock('@/lib/prisma', () => ({
       findFirst: mockFindFirst,
       create: mockCreate,
       update: mockUpdate,
+      updateMany: mockUpdateMany,
     },
     team: {
       create: mockTeamCreate,
@@ -80,9 +85,16 @@ vi.mock('next/headers', () => ({
   cookies: vi.fn(() => mockCookieStore),
 }));
 
-mockCheckRateLimit.mockResolvedValue({ success: true, remaining: 999, reset: 0 });
+vi.mock('@/lib/audit-logger', () => ({
+  logAuditAction: mockLogAuditAction,
+}));
 
-import { GET, POST } from '@/app/api/integrations/route';
+mockCheckRateLimit.mockResolvedValue({ success: true, remaining: 999, reset: 0 });
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+import { GET, POST, PATCH, DELETE } from '@/app/api/integrations/route';
 import {
   decryptConfig,
   encryptConfig,
@@ -727,6 +739,290 @@ describe('GET /api/integrations', () => {
       expect(JSON.parse(decryptConfig(createCall.data.config) as string)).toMatchObject({
         accessToken: 'dev-hubspot-access-token:hs-code',
       });
+    });
+  });
+
+  describe('PATCH /api/integrations — Teams Planner planId (M5)', () => {
+    const TEAMS_CONFIG = {
+      accessToken: 'teams-access',
+      refreshToken: 'teams-refresh',
+      expiresAt: '2030-01-01T00:00:00.000Z',
+      scope: 'offline_access User.Read Tasks.ReadWrite',
+      tokenType: 'Bearer',
+      instanceUrl: null,
+    };
+
+    function patchRequest(body: unknown): NextRequest {
+      return new Request('http://localhost/api/integrations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }) as unknown as NextRequest;
+    }
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mockAuth.mockResolvedValue({ userId: 'test-user' });
+      mockGetUserByClerkId.mockResolvedValue(mockUserWithTeam);
+      mockRequireRole.mockResolvedValue({ allowed: true, userRole: 'ADMIN' });
+      mockDevSandboxEnabled.mockReturnValue(false);
+      mockDevSandboxCredentials.mockReturnValue(null);
+      mockGetSecret.mockImplementation((key: string) =>
+        key === 'ENCRYPTION_KEY' ? TEST_ENCRYPTION_KEY : '',
+      );
+      mockLogAuditAction.mockResolvedValue(undefined);
+      mockUpdate.mockResolvedValue({});
+    });
+
+    it('returns 401 when unauthenticated', async () => {
+      mockAuth.mockResolvedValue({ userId: null });
+      const response = await PATCH(patchRequest({ provider: 'teams', planId: 'plan-new' }));
+      expect(response.status).toBe(401);
+    });
+
+    it('returns 400 for a non-teams provider or a blank planId', async () => {
+      const wrongProvider = await PATCH(patchRequest({ provider: 'hubspot', planId: 'plan-new' }));
+      expect(wrongProvider.status).toBe(400);
+      await expect(wrongProvider.json()).resolves.toEqual({
+        error: 'provider must be teams and planId is required',
+      });
+
+      const blankPlan = await PATCH(patchRequest({ provider: 'teams', planId: '   ' }));
+      expect(blankPlan.status).toBe(400);
+      await expect(blankPlan.json()).resolves.toEqual({
+        error: 'provider must be teams and planId is required',
+      });
+      expect(mockFindFirst).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 with the crm_sync_teams upgrade URL for a Free plan', async () => {
+      mockGetUserByClerkId.mockResolvedValue({ ...mockUserWithTeam, plan: 'FREE' });
+      const response = await PATCH(patchRequest({ provider: 'teams', planId: 'plan-new' }));
+      expect(response.status).toBe(403);
+      const body = await response.json();
+      expect(body.upgradeUrl).toContain('feature=crm_sync_teams');
+      expect(mockRequireRole).not.toHaveBeenCalled();
+      expect(mockFindFirst).not.toHaveBeenCalled();
+      expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 when the user has no team', async () => {
+      mockGetUserByClerkId.mockResolvedValue({ ...mockUserWithTeam, teamId: null });
+      const response = await PATCH(patchRequest({ provider: 'teams', planId: 'plan-new' }));
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toEqual({ error: 'No team found' });
+      expect(mockRequireRole).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 for a non-admin member', async () => {
+      mockRequireRole.mockResolvedValue({ allowed: false, userRole: 'MEMBER' });
+      const response = await PATCH(patchRequest({ provider: 'teams', planId: 'plan-new' }));
+      expect(response.status).toBe(403);
+      await expect(response.json()).resolves.toEqual({ error: 'Forbidden' });
+      expect(mockFindFirst).not.toHaveBeenCalled();
+    });
+
+    it('returns 409 when Teams is not connected', async () => {
+      mockFindFirst.mockResolvedValue(null);
+      const response = await PATCH(patchRequest({ provider: 'teams', planId: 'plan-new' }));
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toEqual({
+        error: 'Teams integration is not connected',
+      });
+      expect(mockRequireRole).toHaveBeenCalledWith('test-user', 'team-1', 'ADMIN');
+      expect(mockFindFirst).toHaveBeenCalledWith({
+        where: { teamId: 'team-1', provider: 'teams' },
+      });
+      expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it('preserves encrypted tokens, sets planId, and audits the admin change', async () => {
+      mockFindFirst.mockResolvedValue({
+        id: 'int-teams',
+        teamId: 'team-1',
+        provider: 'teams',
+        config: encryptConfig(JSON.stringify(TEAMS_CONFIG)),
+      });
+
+      const response = await PATCH(patchRequest({ provider: 'teams', planId: '  plan-new  ' }));
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({
+        success: true,
+        provider: 'teams',
+        planId: 'plan-new',
+      });
+      expect(mockUpdate).toHaveBeenCalledTimes(1);
+      const updateCall = mockUpdate.mock.calls[0][0] as {
+        where: { id: string };
+        data: { config: string };
+      };
+      expect(updateCall.where).toEqual({ id: 'int-teams' });
+      expect(updateCall.data.config.startsWith('v1:')).toBe(true);
+      expect(updateCall.data.config).not.toContain('teams-access');
+      expect(JSON.parse(decryptConfig(updateCall.data.config) as string)).toEqual({
+        ...TEAMS_CONFIG,
+        planId: 'plan-new',
+      });
+      expect(mockLogAuditAction).toHaveBeenCalledWith(
+        'user-1',
+        'SET_TEAMS_PLANNER_PLAN_ID',
+        'team-1',
+        'Integration',
+        { provider: 'teams', planId: 'plan-new' },
+      );
+    });
+  });
+
+  describe('DELETE /api/integrations — best-effort token revocation (M6)', () => {
+    function deleteRequest(provider: string): NextRequest {
+      return new Request('http://localhost/api/integrations', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider }),
+      }) as unknown as NextRequest;
+    }
+
+    function encrypted(config: Record<string, unknown>): string {
+      return encryptConfig(JSON.stringify(config));
+    }
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mockAuth.mockResolvedValue({ userId: 'test-user' });
+      mockGetUserByClerkId.mockResolvedValue(mockUserWithTeam);
+      mockRequireRole.mockResolvedValue({ allowed: true, userRole: 'ADMIN' });
+      mockGetSecret.mockImplementation((key: string) =>
+        key === 'ENCRYPTION_KEY' ? TEST_ENCRYPTION_KEY : '',
+      );
+      mockUpdateMany.mockResolvedValue({ count: 1 });
+      mockLogAuditAction.mockResolvedValue(undefined);
+    });
+
+    it('returns 401 when unauthenticated', async () => {
+      mockAuth.mockResolvedValue({ userId: null });
+      const response = await DELETE(deleteRequest('hubspot'));
+      expect(response.status).toBe(401);
+      expect(mockUpdateMany).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 for a non-admin member', async () => {
+      mockRequireRole.mockResolvedValue({ allowed: false, userRole: 'MEMBER' });
+      const response = await DELETE(deleteRequest('hubspot'));
+      expect(response.status).toBe(403);
+      expect(mockUpdateMany).not.toHaveBeenCalled();
+    });
+
+    it('revokes HubSpot refresh tokens with DELETE after clearing the local config', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+      vi.stubGlobal('fetch', fetchMock);
+      mockFindMany.mockResolvedValue([
+        { config: encrypted({ accessToken: 'hs-access', refreshToken: 'hs-refresh' }) },
+      ]);
+
+      const response = await DELETE(deleteRequest('hubspot'));
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ success: true });
+      expect(mockFindMany).toHaveBeenCalledWith({
+        where: { teamId: 'team-1', provider: 'hubspot' },
+        select: { config: true },
+      });
+      expect(mockUpdateMany).toHaveBeenCalledWith({
+        where: { teamId: 'team-1', provider: 'hubspot' },
+        data: { enabled: false, config: null, syncedAt: null },
+      });
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://api.hubapi.com/oauth/v1/refresh-tokens/hs-refresh',
+        expect.objectContaining({ method: 'DELETE' }),
+      );
+      expect(mockLogAuditAction).toHaveBeenCalledWith(
+        'user-1',
+        'DISCONNECT_INTEGRATION',
+        'team-1',
+        'Integration',
+        { provider: 'hubspot' },
+      );
+    });
+
+    it.each([
+      ['salesforce', { refreshToken: 'sf-refresh' }, 'https://login.salesforce.com/services/oauth2/revoke', 'sf-refresh'],
+      ['slack', { accessToken: 'xoxb-token' }, 'https://slack.com/api/auth.revoke', 'xoxb-token'],
+      ['google_calendar', { accessToken: 'google-access', refreshToken: 'google-refresh' }, 'https://oauth2.googleapis.com/revoke', 'google-refresh'],
+    ])('revokes %s tokens via its provider endpoint', async (provider, config, expectedUrl, expectedToken) => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+      vi.stubGlobal('fetch', fetchMock);
+      mockFindMany.mockResolvedValue([{ config: encrypted(config) }]);
+
+      const response = await DELETE(deleteRequest(provider));
+
+      expect(response.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(expectedUrl);
+      expect(init.method).toBe('POST');
+      expect(init.headers).toEqual({ 'Content-Type': 'application/x-www-form-urlencoded' });
+      expect((init.body as URLSearchParams).get('token')).toBe(expectedToken);
+    });
+
+    it('does not call an upstream endpoint for teams (no Microsoft revocation URL)', async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      mockFindMany.mockResolvedValue([{ config: encrypted({ accessToken: 'teams-access' }) }]);
+
+      const response = await DELETE(deleteRequest('teams'));
+
+      expect(response.status).toBe(200);
+      expect(mockUpdateMany).toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('still disconnects locally when token revocation fails', async () => {
+      const fetchMock = vi.fn().mockRejectedValue(new Error('network down'));
+      vi.stubGlobal('fetch', fetchMock);
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockFindMany.mockResolvedValue([
+        { config: encrypted({ accessToken: 'hs-access', refreshToken: 'hs-refresh' }) },
+      ]);
+
+      const response = await DELETE(deleteRequest('hubspot'));
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ success: true });
+      expect(mockUpdateMany).toHaveBeenCalled();
+      expect(mockLogAuditAction).toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+  });
+
+  describe('unified Teams OAuth is canonicalized (M7)', () => {
+    it('POST rejects provider=teams with 400 pointing at the dedicated callback', async () => {
+      const nonce = 'm'.repeat(32);
+      mockAuth.mockResolvedValue({ userId: 'test-user' });
+      mockGetUserByClerkId.mockResolvedValue(mockUserWithTeam);
+      mockCheckRateLimit.mockResolvedValue({ success: true, remaining: 999, reset: 0 });
+      mockCookieStore.get.mockImplementation((key: string) =>
+        key === 'oauth_teams' ? { value: nonce } : undefined,
+      );
+      const req = new Request('http://localhost/api/integrations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'teams',
+          code: 'teams-code',
+          state: `teams:${nonce}`,
+        }),
+      }) as unknown as NextRequest;
+
+      const response = await POST(req);
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({
+        error: 'Use /api/integrations/teams/callback for Teams',
+      });
+      expect(mockFindFirst).not.toHaveBeenCalled();
+      expect(mockCreate).not.toHaveBeenCalled();
+      expect(mockUpdate).not.toHaveBeenCalled();
     });
   });
 });

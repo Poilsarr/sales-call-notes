@@ -3,7 +3,9 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { auth } from '@clerk/nextjs/server';
 import { getUserByClerkId } from '@/lib/get-user';
-import { PLANS, PlanTier } from '@/lib/plans';
+import { PLANS, PlanTier, getPlan } from '@/lib/plans';
+import { enforceCallRetention, estimateDurationSecondsFromTranscript } from '@/services/call-retention';
+import { CallQuotaExceeded, createMeteredCall } from '@/services/call-quota';
 
 export async function GET(req: Request) {
   try {
@@ -128,26 +130,44 @@ export async function POST(req: Request) {
     const user = await getUserByClerkId(clerkUserId);
 
     const body = await req.json();
-    const { filename, transcript, summary, healthScore } = body;
+    const { filename, transcript, summary, healthScore, duration } = body;
 
     if (!filename) {
       return NextResponse.json({ error: "filename required" }, { status: 400 });
     }
 
-    const call = await prisma.call.create({
-      data: {
-        userId: user.id,
-        teamId: user.teamId,
-        sharedWithTeam: Boolean(user.teamId),
-        filename,
-        transcript: transcript || "",
-        summary: summary || "",
-        healthScore: healthScore || null,
-      },
+    // Persist a client-supplied positive duration when present;
+    // otherwise estimate from transcript words (2.5 w/s) so manually
+    // saved calls still count toward monthly minutes. Never hard-block
+    // on call count (D-QUOTA B) — retention sweeps after creation.
+    const persistedDuration =
+      typeof duration === "number" && Number.isFinite(duration) && duration > 0
+        ? Math.round(duration)
+        : estimateDurationSecondsFromTranscript(typeof transcript === "string" ? transcript : "");
+
+    const plan = getPlan(user.plan ?? "free");
+    const call = await createMeteredCall(plan, {
+      userId: user.id,
+      teamId: user.teamId,
+      sharedWithTeam: Boolean(user.teamId),
+      filename,
+      transcript: transcript || "",
+      summary: summary || "",
+      healthScore: healthScore || null,
+      duration: persistedDuration,
     });
+
+    try {
+      await enforceCallRetention(user.id, plan.tier);
+    } catch (retentionErr) {
+      console.warn("Call retention enforcement failed (non-fatal):", retentionErr);
+    }
 
     return NextResponse.json(call, { status: 201 });
   } catch (error) {
+    if (error instanceof CallQuotaExceeded) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 429 });
+    }
     return NextResponse.json({ error: "Failed to save call" }, { status: 500 });
   }
 }

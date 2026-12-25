@@ -6,7 +6,111 @@ type EnvGroup = {
   vars: Array<{ key: string; level: CheckLevel; description?: string }>;
 };
 
+import { existsSync, readFileSync } from 'node:fs';
 import { config } from 'dotenv';
+
+export type EnvValidationIssue = { key: string; description: string };
+export type DuplicateEnvKey = { key: string; lines: number[] };
+export type ParsedClerkKey = { kind: "publishable" | "secret"; mode: "live" | "test"; host: string };
+
+/** Finds env keys assigned more than once in a .env file, with 1-based line numbers. */
+export function findDuplicateEnvKeys(source: string): DuplicateEnvKey[] {
+  const occurrences = new Map<string, number[]>();
+  source.split(/\r?\n/).forEach((line, index) => {
+    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/);
+    if (!match) return;
+    const key = match[1];
+    const lines = occurrences.get(key) ?? [];
+    lines.push(index + 1);
+    occurrences.set(key, lines);
+  });
+  return [...occurrences.entries()]
+    .filter(([, lines]) => lines.length > 1)
+    .map(([key, lines]) => ({ key, lines }));
+}
+
+/**
+ * Decodes a Clerk publishable/secret key to its FAPI host. Clerk keys are
+ * `<pk|sk>_<live|test>_<base64(host$)>`; unparseable placeholder values return
+ * null so template values like `value-KEY` are ignored.
+ */
+export function parseClerkKey(raw: string | undefined): ParsedClerkKey | null {
+  if (typeof raw !== "string") return null;
+  const match = raw.trim().match(/^(pk|sk)_(live|test)_([A-Za-z0-9+/=_-]+)$/);
+  if (!match) return null;
+  const [, prefix, mode, payload] = match;
+  const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  const decoded = Buffer.from(padded, "base64").toString("utf8");
+  if (!decoded.endsWith("$")) return null;
+  const host = decoded.slice(0, -1);
+  if (!host || host.includes("$") || !host.includes(".") || !/^[a-z0-9.-]+$/.test(host)) return null;
+  return { kind: prefix === "pk" ? "publishable" : "secret", mode: mode as "live" | "test", host };
+}
+
+export function validateClerkKeyPair(
+  publishableRaw: string | undefined,
+  secretRaw: string | undefined,
+): EnvValidationIssue[] {
+  const publishable = parseClerkKey(publishableRaw);
+  const secret = parseClerkKey(secretRaw);
+  if (!publishable || !secret) return [];
+
+  const issues: EnvValidationIssue[] = [];
+  if (publishable.kind !== "publishable") {
+    issues.push({
+      key: "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
+      description: 'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY must start with "pk_"',
+    });
+  }
+  if (secret.kind !== "secret") {
+    issues.push({
+      key: "CLERK_SECRET_KEY",
+      description: 'CLERK_SECRET_KEY must start with "sk_"',
+    });
+  }
+  if (publishable.kind === "publishable" && secret.kind === "secret") {
+    if (publishable.mode !== secret.mode) {
+      issues.push({
+        key: "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
+        description: `Clerk key prefix mismatch: publishable key is "pk_${publishable.mode}_" but secret key is "sk_${secret.mode}_"`,
+      });
+    }
+    if (publishable.host !== secret.host) {
+      issues.push({
+        key: "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
+        description: `Clerk publishable/secret FAPI hosts differ ("${publishable.host}" vs "${secret.host}")`,
+      });
+    }
+  }
+  return issues;
+}
+
+export function validatePaddleEnvironment(
+  paddleEnvRaw: string | undefined,
+  clientKeyRaw: string | undefined,
+): EnvValidationIssue[] {
+  const paddleEnv = paddleEnvRaw?.trim();
+  const clientKey = clientKeyRaw?.trim() ?? "";
+  const issues: EnvValidationIssue[] = [];
+  if (paddleEnv && paddleEnv !== "sandbox" && paddleEnv !== "production") {
+    issues.push({
+      key: "PADDLE_ENV",
+      description: `PADDLE_ENV must be "sandbox" or "production" (got "${paddleEnv}")`,
+    });
+  }
+  if (paddleEnv === "sandbox" || paddleEnv === "production") {
+    const tokenMode = clientKey.startsWith("live_") ? "live" : clientKey.startsWith("test_") ? "test" : null;
+    const expected = paddleEnv === "production" ? "live" : "test";
+    if (tokenMode && tokenMode !== expected) {
+      issues.push({
+        key: "NEXT_PUBLIC_PADDLE_CLIENT_KEY",
+        description: `PADDLE_ENV is "${paddleEnv}" but NEXT_PUBLIC_PADDLE_CLIENT_KEY starts with "${tokenMode}_" (expected "${expected}_")`,
+      });
+    }
+  }
+  return issues;
+}
 
 export const ENV_GROUPS: readonly EnvGroup[] = [
   {
@@ -56,8 +160,8 @@ export const ENV_GROUPS: readonly EnvGroup[] = [
     vars: [
       { key: "SALESFORCE_CLIENT_ID", level: "required" },
       { key: "SALESFORCE_CLIENT_SECRET", level: "required" },
-      { key: "SALESFORCE_REDIRECT_URI", level: "optional" },
-      { key: "SALESFORCE_LOGIN_URL", level: "optional" },
+      { key: "SALESFORCE_REDIRECT_URI", level: "optional", description: "Unused-by-code; redirect derived from NEXT_PUBLIC_APP_URL/integrations" },
+      { key: "SALESFORCE_AUTH_URL", level: "optional", description: "Only name code reads (integrations + token-refresh); SALESFORCE_LOGIN_URL is not read" },
     ],
   },
   {
@@ -68,6 +172,7 @@ export const ENV_GROUPS: readonly EnvGroup[] = [
       { key: "TEAMS_CLIENT_SECRET", level: "required" },
       { key: "TEAMS_REDIRECT_URI", level: "optional" },
       { key: "MICROSOFT_TENANT_ID", level: "optional" },
+      { key: "TEAMS_PLANNER_PLAN_ID", level: "optional", description: "Microsoft Planner plan ID for Teams task sync" },
     ],
   },
   {
@@ -119,6 +224,7 @@ export const ENV_GROUPS: readonly EnvGroup[] = [
       { key: "PADDLE_API_KEY", level: "required" },
       { key: "NEXT_PUBLIC_PADDLE_CLIENT_KEY", level: "required" },
       { key: "PADDLE_WEBHOOK_SECRET", level: "required" },
+      { key: "PADDLE_ENV", level: "optional", description: 'Must be "sandbox" or "production" and match the client token prefix' },
     ],
   },
   {
@@ -158,13 +264,50 @@ export type CheckSummary = {
   ok: boolean;
 };
 
-export function checkEnv(env: NodeJS.ProcessEnv = process.env): CheckSummary {
+export type CheckEnvOptions = {
+  /** Raw .env file content used for duplicate-key detection. */
+  source?: string;
+  /** File label used in duplicate diagnostics (defaults to ".env"). */
+  sourceName?: string;
+};
+
+function collectSafetyIssues(env: NodeJS.ProcessEnv, options: CheckEnvOptions): EnvValidationIssue[] {
+  const issues: EnvValidationIssue[] = [];
+  if (options.source) {
+    const sourceName = options.sourceName ?? ".env";
+    for (const duplicate of findDuplicateEnvKeys(options.source)) {
+      issues.push({
+        key: duplicate.key,
+        description: `Duplicate key in ${sourceName} at lines ${duplicate.lines.join(", ")}`,
+      });
+    }
+  }
+  issues.push(...validateClerkKeyPair(env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, env.CLERK_SECRET_KEY));
+  issues.push(...validatePaddleEnvironment(env.PADDLE_ENV, env.NEXT_PUBLIC_PADDLE_CLIENT_KEY));
+  return issues;
+}
+
+function pushSafetyIssues(results: CheckResult[], issues: EnvValidationIssue[]): number {
+  for (const issue of issues) {
+    results.push({
+      group: "SAFETY",
+      key: issue.key,
+      level: "required",
+      status: "missing",
+      description: issue.description,
+    });
+  }
+  return issues.length;
+}
+
+export function checkEnv(env: NodeJS.ProcessEnv = process.env, options: CheckEnvOptions = {}): CheckSummary {
   const results: CheckResult[] = [];
   let requiredSet = 0;
   let requiredMissing = 0;
   let optionalSet = 0;
   let optionalMissing = 0;
 
+  const safetyIssues = collectSafetyIssues(env, options);
   const prodHosts = ["ep-long-tooth-ap5os155-pooler.c-7.us-east-1.aws.neon.tech",
     "ep-long-tooth-ap5os155.c-7.us-east-1.aws.neon.tech"];
   const dbUrl = env.DATABASE_URL ?? env.DATABASE_URL_UNPOOLED ?? "";
@@ -177,7 +320,7 @@ export function checkEnv(env: NodeJS.ProcessEnv = process.env): CheckSummary {
       status: "missing",
       description: "REFUSED: local env points at the PRODUCTION database. Use a dev branch (see .env.example).",
     });
-    requiredMissing += 1;
+    requiredMissing += 1 + pushSafetyIssues(results, safetyIssues);
     return { results, requiredSet, requiredMissing, optionalSet, optionalMissing, ok: false };
   }
 
@@ -203,6 +346,8 @@ export function checkEnv(env: NodeJS.ProcessEnv = process.env): CheckSummary {
       }
     }
   }
+
+  requiredMissing += pushSafetyIssues(results, safetyIssues);
 
   return {
     results,
@@ -278,6 +423,9 @@ export function formatReport(summary: CheckSummary, opts: { color?: boolean } = 
       lines.push(paint(currentGroup, `${COLOR.bold}${COLOR.blue}`, color));
     }
     lines.push(formatRow(r, color));
+    if (r.group === "SAFETY" && r.description) {
+      lines.push(`    ${paint(r.description, COLOR.red, color)}`);
+    }
   }
 
   lines.push("");
@@ -310,8 +458,10 @@ export function formatReport(summary: CheckSummary, opts: { color?: boolean } = 
 }
 
 function main(): number {
-  config({ path: '.env.local' });
-  const summary = checkEnv();
+  const envPath = '.env.local';
+  config({ path: envPath });
+  const source = existsSync(envPath) ? readFileSync(envPath, 'utf8') : undefined;
+  const summary = checkEnv(process.env, { source, sourceName: envPath });
   process.stdout.write(formatReport(summary));
   return summary.ok ? 0 : 1;
 }

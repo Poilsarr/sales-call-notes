@@ -1,8 +1,10 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { SignIn, SignOutButton, useAuth } from "@clerk/nextjs";
+import { CLERK_AUTH_APPEARANCE } from "@/components/auth-page-shell";
+import { getRouteDisplayName, getSafeRedirectTarget } from "@/lib/auth-redirect";
 
 const CLERK_LOAD_TIMEOUT_MS = 10_000;
 
@@ -31,14 +33,6 @@ function PulseSkeleton() {
   );
 }
 
-function getSafeRedirectTarget(raw: string | null): string {
-  if (!raw) return "/app";
-  if (!raw.startsWith("/")) return "/app";
-  if (raw.startsWith("//")) return "/app";
-  if (raw.includes("://")) return "/app";
-  return raw;
-}
-
 function AlreadySignedInCard({ target = "/app" }: { target?: string }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 p-6 text-center">
@@ -48,7 +42,7 @@ function AlreadySignedInCard({ target = "/app" }: { target?: string }) {
         </span>
       </div>
       <h2 className="text-[15px] font-semibold tracking-tight text-gray-900">You are already signed in</h2>
-      <p className="text-[13px] text-gray-500 mt-1">
+      <p className="text-[13px] text-gray-600 mt-1">
         To sign in with a different account, sign out first.
       </p>
       <div className="mt-6 flex flex-col gap-3">
@@ -80,7 +74,7 @@ function LoadTimeoutCard() {
         </span>
       </div>
       <h2 className="text-[15px] font-semibold tracking-tight text-gray-900">This is taking longer than usual</h2>
-      <p className="text-[13px] text-gray-500 mt-1">
+      <p className="text-[13px] text-gray-600 mt-1">
         We couldn&rsquo;t load the sign-in form. Check your connection and try again.
       </p>
       <div className="mt-6">
@@ -98,11 +92,20 @@ function LoadTimeoutCard() {
 
 function SignInContent() {
   const { isSignedIn, isLoaded } = useAuth();
+  const pathname = usePathname() || "/sign-in";
   const router = useRouter();
   const searchParams = useSearchParams();
-  const target = getSafeRedirectTarget(searchParams.get("redirect_url"));
+  const target = getSafeRedirectTarget(
+    searchParams.get("redirect_url") || searchParams.get("redirect"),
+  );
+  const destinationLabel = getRouteDisplayName(target);
+  const subtitle =
+    target !== "/app" && destinationLabel !== "Gauge"
+      ? `Sign in with Google (Gmail) or GitHub to view ${destinationLabel}`
+      : "Sign in with Google (Gmail) or GitHub to continue to Gauge";
 
   const [timedOut, setTimedOut] = useState(false);
+  const isSsoCallback = pathname.includes("sso-callback");
 
   useEffect(() => {
     if (isLoaded) return;
@@ -111,8 +114,8 @@ function SignInContent() {
   }, [isLoaded]);
 
   useEffect(() => {
-    if (isLoaded && isSignedIn) router.replace(target);
-  }, [isLoaded, isSignedIn, target, router]);
+    if (isLoaded && isSignedIn && !isSsoCallback) router.replace(target);
+  }, [isLoaded, isSignedIn, isSsoCallback, target, router]);
 
   if (!isLoaded) {
     return (
@@ -123,7 +126,7 @@ function SignInContent() {
               <span className="text-white text-[11px] font-bold tracking-tight">G</span>
             </div>
             <h1 className="text-[20px] font-semibold tracking-tight text-gray-900">Welcome back</h1>
-            <p className="text-[13px] text-gray-500 mt-1">Sign in to Gauge</p>
+            <p className="text-[13px] text-gray-600 mt-1">{subtitle}</p>
           </div>
           {timedOut ? <LoadTimeoutCard /> : <PulseSkeleton />}
         </div>
@@ -131,7 +134,7 @@ function SignInContent() {
     );
   }
 
-  if (isSignedIn) {
+  if (isSignedIn && !isSsoCallback) {
     return (
       <main id="main" className="min-h-screen bg-[#EFEFEF] flex items-center justify-center px-4 py-20">
         <div className="w-full max-w-[400px]">
@@ -140,13 +143,18 @@ function SignInContent() {
               <span className="text-white text-[11px] font-bold tracking-tight">G</span>
             </div>
             <h1 className="text-[20px] font-semibold tracking-tight text-gray-900">Welcome back</h1>
-            <p className="text-[13px] text-gray-500 mt-1">Sign in to Gauge</p>
+            <p className="text-[13px] text-gray-600 mt-1">{subtitle}</p>
           </div>
           <AlreadySignedInCard target={target} />
         </div>
       </main>
     );
   }
+
+  const signUpHref =
+    target !== "/app"
+      ? `/sign-up?redirect_url=${encodeURIComponent(target)}`
+      : "/sign-up";
 
   return (
     <main id="main" className="min-h-screen bg-[#EFEFEF] flex items-center justify-center px-4 py-20">
@@ -156,35 +164,14 @@ function SignInContent() {
             <span className="text-white text-[11px] font-bold tracking-tight">G</span>
           </div>
           <h1 className="text-[20px] font-semibold tracking-tight text-gray-900">Welcome back</h1>
-          <p className="text-[13px] text-gray-500 mt-1">Sign in to Gauge</p>
+          <p className="text-[13px] text-gray-600 mt-1">{subtitle}</p>
         </div>
         <SignIn
           routing="path"
           path="/sign-in"
           fallbackRedirectUrl={target}
-          signUpUrl="/sign-up"
-          appearance={{
-            elements: {
-              rootBox: "w-full",
-              card: "shadow-none bg-white rounded-2xl border border-gray-200 p-6",
-              headerTitle: "hidden",
-              headerSubtitle: "hidden",
-              socialButtonsBlockButton:
-                "bg-white border border-gray-200 hover:bg-gray-50 text-gray-900 text-[13px] font-medium rounded-full h-10",
-              socialButtonsBlockButtonText: "text-gray-900",
-              dividerLine: "bg-gray-200",
-              dividerText: "text-gray-400 text-[11px]",
-              formFieldLabel: "text-gray-700 text-[12px] font-medium",
-              formFieldInput:
-                "bg-white border border-gray-200 rounded-xl text-[13px] text-gray-900 h-10 px-4 focus:border-[#F26522] focus:ring-1 focus:ring-[#F26522]",
-              formButtonPrimary:
-                "bg-[#F26522] hover:bg-[#e05a1a] text-white rounded-full text-[13px] font-medium h-10",
-              footerActionLink: "text-[#F26522] hover:text-[#e05a1a] text-[12px]",
-              footerActionText: "text-gray-500 text-[12px]",
-              identityPreviewText: "text-gray-600 text-[12px]",
-              identityPreviewEditButton: "text-[#F26522] text-[12px]",
-            },
-          }}
+          signUpUrl={signUpHref}
+          appearance={CLERK_AUTH_APPEARANCE}
         />
       </div>
     </main>

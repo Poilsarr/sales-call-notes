@@ -39,7 +39,8 @@
   var captions = [];
   var recording = false;
   var meetingTitle = "";
-  var lastSeenByRoot = [];
+  var lastSeenByRoot = new WeakMap();
+  var sessionId = null;
   var flushTimer = null;
   var hudTimerInterval = null;
   var subtitleFadeTimer = null;
@@ -101,9 +102,10 @@
         return path.length > 0 && path !== "landing" && path !== "about";
       }
       if (url.indexOf("teams.") !== -1) return true;
-      if (url.indexOf("zoom.us/wc") !== -1 || url.indexOf("zoom.us/j") !== -1) return true;
-    } catch (e) {}
-    return true; // default true in injected contexts
+      return /^\/(wc|j)\//.test(window.location.pathname);
+    } catch (e) {
+      return false;
+    }
   }
 
   function isMeetingLobby() {
@@ -234,36 +236,27 @@
   function scrapeOnce() {
     meetingTitle = getMeetingTitle();
     var roots = findCaptionRoots();
-    var fresh = [];
+    var fresh = new Set();
     for (var i = 0; i < roots.length; i += 1) {
       var node = roots[i];
-      var text = readRootText(node);
-      if (!text) continue;
-      // Skip text from Gauge's own banners or setup notices
-      if (text.indexOf("Gauge is recording") !== -1) continue;
-
-      if (node._gaugeLastSeenText === text) continue;
-      node._gaugeLastSeenText = text;
-      fresh.push(text);
-    }
-    // De-dupe overlapping aria-live regions echoing the same line.
-    var combined = fresh.join(" ").replace(/\s+/g, " ").trim();
-    if (combined) {
-      var prev = captions.length ? captions[captions.length - 1].text : "";
-      if (combined !== prev && combined.indexOf(prev) !== 0) {
-        captions.push({ text: combined.slice(0, 4000), timestamp: Date.now() });
-        totalCaptionsCount += 1;
-        emitLiveChunk(combined);
-        updateLiveSubtitle(combined);
-      } else if (combined.length > prev.length) {
-        captions[captions.length - 1] = {
-          text: combined.slice(0, 4000),
-          timestamp: Date.now()
-        };
-        totalCaptionsCount += 1;
-        emitLiveChunk(combined);
-        updateLiveSubtitle(combined);
+      if (node.matches("button, [role='button'], input, select")) continue;
+      var rawText = readRootText(node);
+      var prevText = lastSeenByRoot.get(node);
+      lastSeenByRoot.set(node, rawText);
+      if (!rawText || rawText === prevText || fresh.has(rawText)) continue;
+      fresh.add(rawText);
+      var parsed = parseSpeaker(rawText);
+      var entry = { text: parsed.text, timestamp: Date.now() };
+      if (parsed.speaker) entry.speaker = parsed.speaker;
+      var previous = captions[captions.length - 1];
+      if (previous && previous.speaker === entry.speaker && entry.text.startsWith(previous.text)) {
+        captions[captions.length - 1] = entry;
+      } else {
+        captions.push(entry);
       }
+      totalCaptionsCount += 1;
+      emitLiveChunk(rawText);
+      updateLiveSubtitle(rawText);
     }
   }
 
@@ -298,10 +291,11 @@
       var parsed = parseSpeaker(rawText);
       chrome.runtime.sendMessage({
         type: LIVE_TRANSCRIPT_CHUNK,
+        sessionId: sessionId,
         speaker: parsed.speaker,
         text: parsed.text,
         timestamp: Date.now(),
-      });
+      }, function () { void chrome.runtime.lastError; });
     } catch (e) {
       void e;
     }
@@ -318,9 +312,10 @@
     try {
       chrome.runtime.sendMessage({
         type: type,
+        sessionId: sessionId,
         captions: batch,
         meetingTitle: meetingTitle
-      });
+      }, function () { void chrome.runtime.lastError; });
     } catch (err) {
       void err;
     }
@@ -422,9 +417,10 @@
 
   function setHudMode(mode, meta) {
     currentHudMode = mode;
-    if (mode === "idle" && !recording) {
-      removeBanner();
-      return;
+    var alert = document.getElementById(BANNER_ID);
+    if (alert) {
+      var label = recording ? "Gauge is recording " + (meetingTitle || "this meeting") + ". Captions and audio may be captured for AI notes." : "";
+      if (alert.textContent !== label) alert.textContent = label;
     }
     if (!hudShadow) return;
 
@@ -455,13 +451,7 @@
 
   function ensureBanner() {
     try {
-      // Only display the floating HUD if actively recording or finalizing/completed.
-      // Never display the HUD when idle or in the pre-meeting lobby.
-      if (!recording && currentHudMode !== "finalizing" && currentHudMode !== "completed") {
-        removeBanner();
-        return;
-      }
-      if (isMeetingLobby() && !recording) {
+      if (currentHudMode === "idle" && (!isMeetingPage() || isMeetingLobby())) {
         removeBanner();
         return;
       }
@@ -474,7 +464,6 @@
         legacyBanner.setAttribute("role", "alert");
         legacyBanner.setAttribute("aria-live", "polite");
         legacyBanner.setAttribute("style", "position:fixed;top:-9999px;left:-9999px;opacity:0;pointer-events:none;");
-        legacyBanner.textContent = "Gauge is recording " + (meetingTitle || "this meeting") + ". Captions + audio are captured for AI notes.";
         document.documentElement.appendChild(legacyBanner);
       }
 
@@ -603,18 +592,15 @@
             }, function (res) {
               recordBtn.disabled = false;
               recordBtn.innerHTML = '<span class="rec-dot-icon"></span><span>Record Call</span>';
-              if (res && res.ok === false) {
-                if (res.needsMicPermission || String(res.error).includes("microphone")) {
+              void chrome.runtime.lastError;
+              if (!res || res.ok === false) {
+                if (res && res.needsMicPermission) {
                   showHudToast("MICROPHONE PERMISSION NEEDED");
                 } else {
                   showHudToast("CAPTURE FAILED");
                 }
-              } else {
-                startRecording();
               }
             });
-          } else {
-            startRecording();
           }
         });
       }
@@ -623,10 +609,7 @@
       if (stopBtn) {
         stopBtn.addEventListener("click", function () {
           setHudMode("finalizing");
-          if (hasChromeRuntime()) {
-            try { chrome.runtime.sendMessage({ type: STOP_RECORDING }); } catch (e) {}
-          }
-          stopRecording(true);
+          finishMeeting();
         });
       }
 
@@ -707,8 +690,10 @@
     }
   }
 
-  function startRecording() {
-    if (recording) return;
+  function startRecording(id) {
+    if (recording || !id) return;
+    sessionId = id;
+    lastSeenByRoot = new WeakMap();
     recording = true;
     recordingStartTime = Date.now();
     totalCaptionsCount = 0;
@@ -732,31 +717,22 @@
     }
   }
 
-  function stopRecording(final) {
+  function stopRecording() {
+    if (!recording) return [];
     stopCaptionObserver();
-    if (!recording && captions.length === 0) {
-      currentHudMode = "idle";
-      removeBanner();
-      return;
-    }
-    recording = false;
     scrapeOnce();
-    var batch = takeBatch();
-    if (batch.length > 0 || final) post(MEETING_END, batch);
-    if (flushTimer != null) {
-      clearInterval(flushTimer);
-      flushTimer = null;
-    }
-    if (hudTimerInterval) {
-      clearInterval(hudTimerInterval);
-      hudTimerInterval = null;
-    }
-    if (final) {
-      setHudMode("finalizing");
-    } else {
-      currentHudMode = "idle";
-      removeBanner();
-    }
+    recording = false;
+    clearInterval(flushTimer);
+    clearInterval(hudTimerInterval);
+    flushTimer = null;
+    hudTimerInterval = null;
+    setHudMode("finalizing");
+    return takeBatch();
+  }
+
+  function finishMeeting() {
+    if (!recording) return;
+    post(MEETING_END, stopRecording());
   }
 
   function setupMeetingExitListeners() {
@@ -769,7 +745,7 @@
       );
       if (leaveBtn) {
         console.debug("[Gauge] Call leave button clicked; auto-stopping recording");
-        stopRecording(true);
+        finishMeeting();
       }
     }, true);
 
@@ -784,7 +760,7 @@
           document.querySelector('[data-call-ended="true"]')
         ) {
           console.debug("[Gauge] Call ended overlay detected; auto-stopping recording");
-          stopRecording(true);
+          finishMeeting();
         }
       });
       exitObserver.observe(document.body || document.documentElement, { childList: true, subtree: true });
@@ -793,12 +769,12 @@
     // 3. Tab unload / navigation
     window.addEventListener("beforeunload", function () {
       if (recording) {
-        stopRecording(true);
+        finishMeeting();
       }
     });
     window.addEventListener("pagehide", function () {
       if (recording) {
-        stopRecording(true);
+        finishMeeting();
       }
     });
   }
@@ -809,30 +785,37 @@
     meetingTitle = getMeetingTitle();
     if (hasChromeRuntime() && chrome.storage && chrome.storage.local) {
       try {
-        chrome.storage.local.get({ recording: false }, function (data) {
-          if (data && data.recording && !recording) {
-            startRecording();
-          } else if (data && !data.recording && recording) {
-            stopRecording(false);
+        chrome.storage.local.get({ recording: false, liveSessionId: null, recordingTabId: null }, function (data) {
+          if (data.recording && data.liveSessionId && !recording) {
+            chrome.runtime.sendMessage({ type: "CHECK_MEETING_RECORDING" }, function (result) {
+              void chrome.runtime.lastError;
+              if (result && result.sessionId) startRecording(result.sessionId);
+            });
+          } else if (!data.recording && recording) {
+            stopRecording();
           }
         });
       } catch (e) {}
     }
-    if (!recording) {
-      if (currentHudMode !== "completed" && currentHudMode !== "finalizing") {
-        removeBanner();
-      }
-      return;
-    }
-    ensureBanner();
+    if (recording) ensureBanner();
+    else if (currentHudMode === "idle") ensureBanner();
   }
 
   if (hasChromeRuntime() && chrome.runtime.onMessage) {
     try {
-      chrome.runtime.onMessage.addListener(function (message) {
+      chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         if (!message || typeof message.type !== "string") return;
-        if (message.type === START_RECORDING) startRecording();
-        else if (message.type === STOP_RECORDING) stopRecording(false);
+        if (message.type === START_RECORDING) {
+          startRecording(message.sessionId);
+          if (message.captureSource === "mic") showHudToast("MICROPHONE ONLY · TAB AUDIO UNAVAILABLE");
+          if (message.captureSource === "tab") showHudToast("TAB AUDIO ONLY · MICROPHONE UNAVAILABLE");
+        } else if (message.type === STOP_RECORDING) {
+          sendResponse({ captions: stopRecording(), meetingTitle: meetingTitle });
+        } else if (message.type === "MEETING_FINALIZE_FAILED") {
+          currentHudMode = "idle";
+          setHudMode("idle");
+          showHudToast(message.message || "OPEN GAUGE TO RETRY");
+        }
         else if (message.type === BOOKMARK_MOMENT) {
           tagMoment(message.momentType || "decision");
         }

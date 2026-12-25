@@ -117,6 +117,7 @@ export function StudioIntegrationsGrid() {
       <div className="text-center">
         <Link
           href="/integrations"
+          prefetch={false}
           className="inline-flex items-center gap-2 px-7 py-3 rounded-full bg-black text-white hover:bg-gray-800 transition-all text-[13px] font-semibold shadow-sm"
         >
           <span>View all integrations</span>

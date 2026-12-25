@@ -86,6 +86,7 @@ describe("GET /api/billing returns an additive planName field", () => {
       plan: "free",
       planName: "Free",
       usage: 3,
+      visibleCount: 3,
       minuteUsage: 30,
       limit: 5,
       minuteLimit: 300,
@@ -167,6 +168,25 @@ describe("settings delete copy is honest about the inline immediate purge", () =
   it("preserves the accurate export-download expiry copy (7-day export token, worker.ts ttl)", () => {
     expect(src).toContain("Link is valid for 7 days");
     expect(src).toContain("valid 7 days");
+  });
+});
+
+describe("billing page paused/refunded recovery", () => {
+  const src = read(BILLING);
+
+  it("routes paused, refunded, and canceled subscriptions to the /pricing subscribe path", () => {
+    expect(src).toContain('const resubscribeStatus = ["canceled", "refunded", "paused"].includes(subscriptionStatusValue);');
+    expect(src).toContain("const hasManageableSubscription = Boolean(paddleSubscriptionId) && !resubscribeStatus;");
+    expect(src).toMatch(/hasManageableSubscription \?/);
+  });
+
+  it("explains paused/refunded state, payment update, and that resumed keys stay revoked", () => {
+    expect(src).toContain("Subscription paused");
+    expect(src).toContain("Subscription refunded");
+    expect(src).toMatch(/Choose a plan above/);
+    expect(src).toMatch(/revoked while paused stay revoked/i);
+    expect(src).toMatch(/Payment past due/);
+    expect(src).toMatch(/Update your payment method/);
   });
 });
 

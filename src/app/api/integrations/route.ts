@@ -18,7 +18,6 @@ import { decryptConfig, encryptConfig } from "@/lib/integrations/config-crypto";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { checkFeatureAccess } from "@/lib/entitlements";
 import type { FeatureId } from "@/lib/plans";
-import { TEAMS_SCOPES } from "@/lib/integrations/teams-scopes";
 
 type SupportedProvider = "hubspot" | "salesforce" | "teams" | "slack" | "google_calendar";
 
@@ -28,6 +27,7 @@ type IntegrationStatus = {
   syncedAt: string | null;
   configured: boolean;
   sandbox: boolean;
+  planId?: string | null;
 };
 
 // GET /api/integrations response shape (no `action`):
@@ -88,7 +88,7 @@ function isSupportedProvider(value: string | null): value is SupportedProvider {
 }
 
 // Plan features gating OAuth connect initiation per provider (plans.ts).
-// google_calendar/linkedin/x have no feature key and are not gated here.
+// google_calendar have no feature key and are not gated here.
 const PROVIDER_FEATURE: Partial<Record<SupportedProvider, FeatureId>> = {
   hubspot: "crm_sync_hubspot",
   salesforce: "crm_sync_salesforce",
@@ -98,6 +98,12 @@ const PROVIDER_FEATURE: Partial<Record<SupportedProvider, FeatureId>> = {
 
 function getRedirectUri(reqOrigin?: string | null) {
   return `${getAppUrl(reqOrigin)}/integrations`;
+}
+
+function getHubSpotRedirectUri(reqOrigin?: string | null) {
+  const override = getSecret("HUBSPOT_REDIRECT_URI");
+  if (override) return override;
+  return getRedirectUri(reqOrigin);
 }
 
 function generateNonce(): string {
@@ -156,10 +162,6 @@ function getSalesforceAuthBase() {
   return (getSecret("SALESFORCE_AUTH_URL") || "https://login.salesforce.com").replace(/\/$/, "");
 }
 
-function getMicrosoftTenant() {
-  return getSecret("MICROSOFT_TENANT_ID") || getSecret("TEAMS_TENANT_ID") || "common";
-}
-
 async function getCurrentUser() {
   const { userId } = await auth();
   if (!userId) {
@@ -204,11 +206,15 @@ function serializeStatuses(
       // Stored config may be legacy plaintext or a `v1:` encrypted envelope.
       // Decrypt server-side only to determine connection state — the raw
       // config (and any tokens in it) never leaves this function.
+      let planId: string | null | undefined;
       const rawConfig = decryptConfig(record?.config ?? null);
       if (rawConfig) {
         try {
-          const parsed = JSON.parse(rawConfig) as { accessToken?: string };
+          const parsed = JSON.parse(rawConfig) as { accessToken?: string; planId?: unknown };
           hasAccessToken = Boolean(parsed.accessToken);
+          if (provider === "teams" && typeof parsed.planId === "string" && parsed.planId.trim()) {
+            planId = parsed.planId.trim();
+          }
         } catch {
           hasAccessToken = false;
         }
@@ -220,6 +226,7 @@ function serializeStatuses(
         syncedAt: record?.syncedAt?.toISOString() ?? null,
         configured: isProviderConfigured(provider),
         sandbox: isDevSandboxEnabled(),
+        ...(provider === "teams" ? { planId: planId ?? null } : {}),
       };
       return acc;
     },
@@ -239,7 +246,7 @@ async function buildHubSpotAuthUrl(reqOrigin?: string | null) {
 
   const params = new URLSearchParams({
     client_id: clientId,
-    redirect_uri: getRedirectUri(reqOrigin),
+    redirect_uri: getHubSpotRedirectUri(reqOrigin),
     scope: HUBSPOT_SCOPES.join(" "),
     response_type: "code",
     state: `hubspot:${nonce}`,
@@ -298,28 +305,6 @@ function getSlackRedirectUri(reqOrigin?: string | null) {
   return `${getAppUrl(reqOrigin)}/api/integrations/slack/callback`;
 }
 
-async function buildTeamsAuthUrl(reqOrigin?: string | null) {
-  const sandbox = getDevSandboxCredentials("teams");
-  const clientId = sandbox?.clientId || (getSecret("TEAMS_CLIENT_ID") || getSecret("MICROSOFT_CLIENT_ID"));
-  if (!clientId) {
-    throw new Error("Missing TEAMS_CLIENT_ID or MICROSOFT_CLIENT_ID");
-  }
-
-  const nonce = generateNonce();
-  await setOAuthCookie("teams", nonce);
-
-  const params = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: getRedirectUri(reqOrigin),
-    response_type: "code",
-    response_mode: "query",
-    scope: TEAMS_SCOPES.join(" "),
-    state: `teams:${nonce}`,
-  });
-
-  return `https://login.microsoftonline.com/${getMicrosoftTenant()}/oauth2/v2.0/authorize?${params.toString()}`;
-}
-
 async function exchangeHubSpotCode(code: string, reqOrigin?: string | null) {
   const sandbox = getDevSandboxCredentials("hubspot");
   const clientId = sandbox?.clientId || getSecret("HUBSPOT_CLIENT_ID");
@@ -341,7 +326,7 @@ async function exchangeHubSpotCode(code: string, reqOrigin?: string | null) {
       grant_type: "authorization_code",
       client_id: clientId,
       client_secret: clientSecret,
-      redirect_uri: getRedirectUri(reqOrigin),
+      redirect_uri: getHubSpotRedirectUri(reqOrigin),
       code,
     }),
   });
@@ -419,57 +404,6 @@ async function exchangeSalesforceCode(code: string, verifier?: string, reqOrigin
     instanceUrl: data.instance_url ?? null,
     expiresAt: data.expires_in ? new Date(Date.now() + data.expires_in * 1000).toISOString() : null,
     scope: data.scope ?? SALESFORCE_SCOPES.join(" "),
-    tokenType: data.token_type ?? "Bearer",
-  };
-}
-
-async function exchangeTeamsCode(code: string, reqOrigin?: string | null) {
-  const sandbox = getDevSandboxCredentials("teams");
-  const clientId = sandbox?.clientId || (getSecret("TEAMS_CLIENT_ID") || getSecret("MICROSOFT_CLIENT_ID"));
-  const clientSecret = sandbox?.clientSecret || (getSecret("TEAMS_CLIENT_SECRET") || getSecret("MICROSOFT_CLIENT_SECRET"));
-  if (!clientId || !clientSecret) {
-    throw new Error("Missing Microsoft Teams OAuth credentials");
-  }
-
-  if (sandbox) {
-    return buildSandboxTokenResponse("teams", code);
-  }
-
-  const response = await fetch(
-    `https://login.microsoftonline.com/${getMicrosoftTenant()}/oauth2/v2.0/token`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: getRedirectUri(reqOrigin),
-        code,
-        grant_type: "authorization_code",
-        scope: TEAMS_SCOPES.join(" "),
-      }),
-    },
-  );
-
-  if (!response.ok) {
-    throw new Error(`Microsoft Teams token exchange failed`);
-  }
-
-  const data = (await response.json()) as {
-    access_token: string;
-    refresh_token?: string;
-    expires_in?: number;
-    scope?: string;
-    token_type?: string;
-  };
-
-  return {
-    accessToken: data.access_token,
-    refreshToken: data.refresh_token ?? null,
-    expiresAt: data.expires_in ? new Date(Date.now() + data.expires_in * 1000).toISOString() : null,
-    scope: data.scope ?? TEAMS_SCOPES.join(" "),
     tokenType: data.token_type ?? "Bearer",
   };
 }
@@ -563,7 +497,9 @@ export async function GET(req: NextRequest) {
         // handler itself resolves the absolute Google redirect_uri via getAppUrl().
         authUrl = "/api/integrations/google/connect";
       } else {
-        authUrl = await buildTeamsAuthUrl(reqOrigin);
+        // Teams uses its own dedicated connect/callback flow (its nonce
+        // cookie + token exchange live under /api/integrations/teams/*).
+        authUrl = "/api/integrations/teams/connect";
       }
 
       return NextResponse.json({ authUrl });
@@ -637,6 +573,9 @@ export async function POST(req: NextRequest) {
     if (provider === "google_calendar") {
       return NextResponse.json({ error: "Use /api/integrations/google/callback for Google Calendar" }, { status: 400 });
     }
+    if (provider === "teams") {
+      return NextResponse.json({ error: "Use /api/integrations/teams/callback for Teams" }, { status: 400 });
+    }
 
     const requiredFeature = PROVIDER_FEATURE[provider];
     if (requiredFeature && !isDevSandboxEnabled()) {
@@ -660,10 +599,9 @@ export async function POST(req: NextRequest) {
     const reqOrigin = req.nextUrl?.origin ?? null;
     if (provider === "hubspot") {
       config = await exchangeHubSpotCode(code, reqOrigin);
-    } else if (provider === "salesforce") {
-      config = await exchangeSalesforceCode(code, verifier || undefined, reqOrigin);
     } else {
-      config = await exchangeTeamsCode(code, reqOrigin);
+      // slack/google_calendar/teams were rejected above; provider is salesforce.
+      config = await exchangeSalesforceCode(code, verifier || undefined, reqOrigin);
     }
 
     const existing = await prisma.integration.findFirst({
@@ -708,6 +646,136 @@ export async function POST(req: NextRequest) {
   }
 }
 
+function decryptIntegrationConfig(config: string | null | undefined): Record<string, any> | null {
+  if (!config) return null;
+  const raw = decryptConfig(config);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, any>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Best-effort provider-side token revocation on disconnect. Must never throw
+ * or block the local disconnect; unsupported providers are a no-op.
+ */
+async function revokeProviderToken(provider: SupportedProvider, config: Record<string, any>): Promise<void> {
+  const pickToken = (...values: unknown[]) =>
+    values.find((v): v is string => typeof v === "string" && v.length > 0) ?? "";
+  // HubSpot only accepts the refresh token; Slack revoke the
+  // access token; Salesforce and Google accept either (refresh revokes the grant).
+  const prefersAccess = provider === "slack";
+  const token = prefersAccess
+    ? pickToken(config.accessToken, config.refreshToken)
+    : pickToken(config.refreshToken, config.accessToken);
+  if (!token) return;
+
+  if (provider === "hubspot") {
+    await fetch(`https://api.hubapi.com/oauth/v1/refresh-tokens/${encodeURIComponent(token)}`, {
+      method: "DELETE",
+    });
+    return;
+  }
+  if (provider === "salesforce") {
+    await fetch(`${getSalesforceAuthBase()}/services/oauth2/revoke`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token }),
+    });
+    return;
+  }
+  if (provider === "slack") {
+    await fetch("https://slack.com/api/auth.revoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token }),
+    });
+    return;
+  }
+  if (provider === "google_calendar") {
+    await fetch("https://oauth2.googleapis.com/revoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token }),
+    });
+    return;
+  }
+  // Teams (Microsoft identity platform) has no token revocation endpoint.
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = (await req.json().catch(() => null)) as {
+      provider?: unknown;
+      planId?: unknown;
+    } | null;
+    const planId = typeof body?.planId === "string" ? body.planId.trim() : "";
+    if (body?.provider !== "teams" || !planId) {
+      return NextResponse.json(
+        { error: "provider must be teams and planId is required" },
+        { status: 400 },
+      );
+    }
+
+    // Plan gate mirrors the Teams connect flow (dev sandbox bypasses it).
+    if (!isDevSandboxEnabled()) {
+      const gate = await checkFeatureAccess(user.clerkId, "crm_sync_teams");
+      if (!gate.allowed) {
+        return NextResponse.json(
+          { error: gate.reason ?? "Teams integration requires a paid plan", upgradeUrl: gate.upgradeUrl },
+          { status: 403 },
+        );
+      }
+    }
+
+    if (!user.teamId) {
+      return NextResponse.json({ error: "No team found" }, { status: 409 });
+    }
+
+    const { allowed } = await requireRole(user.clerkId, user.teamId, "ADMIN");
+    if (!allowed) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const integration = await prisma.integration.findFirst({
+      where: { teamId: user.teamId, provider: "teams" },
+    });
+    const config = decryptIntegrationConfig(integration?.config);
+    if (!integration || !config) {
+      return NextResponse.json(
+        { error: "Teams integration is not connected" },
+        { status: 409 },
+      );
+    }
+
+    const nextConfig = { ...config, planId };
+    await prisma.integration.update({
+      where: { id: integration.id },
+      data: { config: encryptConfig(JSON.stringify(nextConfig)) },
+    });
+
+    await logAuditAction(user.id, "SET_TEAMS_PLANNER_PLAN_ID", user.teamId, "Integration", {
+      provider: "teams",
+      planId,
+    });
+
+    return NextResponse.json({ success: true, provider: "teams", planId });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Failed to update integration" },
+      { status: 500 },
+    );
+  }
+}
+
 export async function DELETE(req: NextRequest) {
   try {
     const user = await getCurrentUser();
@@ -729,6 +797,13 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    // Capture configs before the disconnect clears them so tokens can be
+    // revoked upstream (best effort, after the local disconnect succeeds).
+    const stored = await prisma.integration.findMany({
+      where: { teamId: user.teamId, provider },
+      select: { config: true },
+    });
+
     await prisma.integration.updateMany({
       where: {
         teamId: user.teamId,
@@ -740,6 +815,15 @@ export async function DELETE(req: NextRequest) {
         syncedAt: null,
       },
     });
+
+    for (const record of stored) {
+      try {
+        const config = decryptIntegrationConfig(record.config);
+        if (config) await revokeProviderToken(provider, config);
+      } catch (revokeError) {
+        console.warn(`Integration token revocation failed for ${provider} (non-fatal):`, revokeError);
+      }
+    }
 
     await logAuditAction(user.id, "DISCONNECT_INTEGRATION", user.teamId, "Integration", {
       provider,

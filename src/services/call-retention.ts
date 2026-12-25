@@ -46,8 +46,10 @@ export async function enforceCallRetention(userId: string, plan: PlanTier): Prom
 }
 
 /**
- * Returns true if the user is at/over their visible-call limit and may not
- * upload another without archiving. Used to gate the upload UI + API.
+ * Informational only (D-QUOTA B): true when the user is at/over their
+ * visible-call kept limit. This must NEVER hard-block creation — the 6th
+ * call succeeds and the oldest visible call is archived instead. Kept as an
+ * export for UI/tests that want to show "at kept limit" state.
  */
 export async function isAtCallLimit(userId: string, plan: PlanTier): Promise<boolean> {
   const limit = PLANS[plan]?.uploadLimit;
@@ -57,4 +59,18 @@ export async function isAtCallLimit(userId: string, plan: PlanTier): Promise<boo
     where: { userId, archived: false },
   });
   return visibleCount >= limit;
+}
+
+// ---------------------------------------------------------------------------
+// Minutes (D-QUOTA B companion): minutes stay a monthly meter while call
+// COUNT is rolling retention. Uploads use call-quota.ts to enforce minutes
+// when saving. Recall imports still count toward the pool.
+// ---------------------------------------------------------------------------
+
+/** ~150 wpm — same constant style as the caption speaker derivation (2.5 w/s). */
+export const TRANSCRIPT_WORDS_PER_SECOND = 2.5;
+
+export function estimateDurationSecondsFromTranscript(transcript: string): number {
+  const words = transcript.split(/\s+/).filter(Boolean).length;
+  return Math.round(words / TRANSCRIPT_WORDS_PER_SECOND);
 }

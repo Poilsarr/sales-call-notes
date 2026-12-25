@@ -36,10 +36,17 @@ export async function GET(req: Request) {
   const { range, groupBy } = parsed.data;
   const since = new Date(Date.now() - range * 24 * 60 * 60 * 1000);
 
+  const user = await prisma.user.findUnique({
+    where: { clerkId: userId },
+    select: { id: true, teamId: true },
+  });
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const raw = await prisma.callInsight.findMany({
     where: {
-      call: { userId },
-      createdAt: { gte: since },
+      call: user.teamId
+        ? { teamId: user.teamId, sharedWithTeam: true, createdAt: { gte: since } }
+        : { userId: user.id, createdAt: { gte: since } },
     },
     orderBy: { createdAt: "asc" },
   });

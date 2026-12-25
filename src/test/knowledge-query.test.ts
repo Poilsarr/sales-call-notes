@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  getUserByClerkId: vi.fn(),
   upsert: vi.fn(),
   create: vi.fn(),
   findUnique: vi.fn(),
@@ -10,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/get-user", () => ({ getUserByClerkId: mocks.getUserByClerkId }));
 vi.mock("@/lib/prisma", () => ({
   default: {
     knowledgeEntity: {
@@ -30,9 +32,11 @@ vi.mock("@/lib/rate-limit", () => ({
 describe("/api/knowledge/query GET", () => {
   beforeEach(() => {
     mocks.auth.mockReset();
+    mocks.getUserByClerkId.mockReset();
     mocks.findMany.mockReset();
     mocks.rateLimit.mockReset();
     mocks.rateLimit.mockResolvedValue({ success: true });
+    mocks.getUserByClerkId.mockResolvedValue({ id: "db-u1" });
   });
 
   it("returns 401 when unauthenticated", async () => {
@@ -77,14 +81,14 @@ describe("/api/knowledge/query GET", () => {
     expect(json.relations).toHaveLength(1);
   });
 
-  it("passes type filter to prisma", async () => {
+  it("passes type filter to prisma using resolved DB user id", async () => {
     mocks.auth.mockResolvedValue({ userId: "u1" });
     mocks.findMany.mockResolvedValue([]);
     const { GET } = await import("@/app/api/knowledge/query/route");
     await GET(new Request("http://x/api/knowledge/query?q=sarah&type=person"));
     const args = mocks.findMany.mock.calls[0][0];
     expect(args.where.type).toBe("person");
-    expect(args.where.userId).toBe("u1");
+    expect(args.where.userId).toBe("db-u1");
   });
 
   it("clamps limit to [1,100]", async () => {

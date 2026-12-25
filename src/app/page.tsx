@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Nav from "@/components/nav";
 import { HeroCTA } from "@/components/hero-cta";
+import { HomepageAuthBar } from "@/components/homepage-auth-bar";
 import { HeroScrubbableVideo } from "@/components/hero-scrubbable-video";
 import { StudioShowcaseBento } from "@/components/studio-showcase-bento";
 import { StudioProductArchitecture } from "@/components/studio-product-architecture";
@@ -84,6 +85,7 @@ export default function Home() {
                   <HeroCTA placement="hero" />
                   <Link
                     href={HOMEPAGE_COPY.ctas.secondaryHref}
+                    prefetch={false}
                     className="inline-flex items-center gap-2 rounded-full border-2 border-gray-900 px-5 py-3 min-h-[44px] text-[13px] sm:text-[14px] font-medium text-gray-900 hover:bg-gray-900 hover:text-white transition-colors"
                   >
                     <Play size={14} />
@@ -91,11 +93,15 @@ export default function Home() {
                   </Link>
                   <Link
                     href={HOMEPAGE_COPY.ctas.tertiaryHref}
+                    prefetch={false}
                     className="inline-flex items-center min-h-[44px] text-[13px] text-gray-600 hover:text-gray-900 font-medium underline-offset-4 hover:underline"
                   >
                     {HOMEPAGE_COPY.ctas.tertiary}
                   </Link>
                 </div>
+
+                {/* Homepage quick login bar (Gmail / GitHub) */}
+                <HomepageAuthBar />
 
                 {/* Pictorial trust pill row */}
                 <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-gray-700">

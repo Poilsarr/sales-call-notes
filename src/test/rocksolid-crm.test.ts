@@ -106,6 +106,7 @@ function salesforceFetch() {
     if (url.includes("/services/oauth2/token")) {
       return okJson({ access_token: "refreshed-token", instance_url: "https://example.my.salesforce.com", expires_in: 7200 });
     }
+    if (url.includes("/query")) return okJson({ records: [] });
     if (url.includes("/sobjects/OpportunityContactRole")) return okJson({ id: "sf-role-1", success: true });
     if (url.includes("/sobjects/Contact")) return okJson({ id: "sf-contact-1", success: true });
     if (url.includes("/sobjects/Opportunity")) return okJson({ id: "sf-opp-1", success: true });
@@ -157,7 +158,8 @@ describe("Salesforce refresh without client secret (PKCE public client)", () => 
 
     const svc = new SalesforceService("team-1", "https://example.my.salesforce.com");
     await expect(svc.syncCall(mockCall)).resolves.toEqual({ contactId: "sf-contact-1", opportunityId: "sf-opp-1" });
-    expect(callsTo("https://example.my.salesforce.com/services/data")).toHaveLength(4);
+    // search contact SOQL, Contact, Opportunity, OpportunityContactRole, Task
+    expect(callsTo("https://example.my.salesforce.com/services/data")).toHaveLength(5);
 
     const [, init] = callsTo("/services/oauth2/token")[0] as any[];
     const body = init.body as URLSearchParams;
@@ -250,6 +252,20 @@ describe("HubSpot search-before-create + association", () => {
     expect(callsTo("/crm/v3/objects/deals")).toHaveLength(0);
   });
 
+  it("resumes from an existing deal ID without creating another contact/deal", async () => {
+    hubspotFetch([]);
+    const svc = new HubSpotService("team-1");
+    await expect(
+      svc.syncCall(mockCall, { existingRecordId: "hs-deal-existing" }),
+    ).resolves.toEqual({ dealId: "hs-deal-existing" });
+    expect(callsTo("/contacts/search")).toHaveLength(0);
+    expect(callsTo("/crm/v3/objects/contacts")).toHaveLength(0);
+    expect(callsTo("/crm/v3/objects/deals")).toHaveLength(0);
+    expect(callsTo("/crm/v3/objects/notes")).toHaveLength(1);
+    const [, noteInit] = callsTo("/crm/v3/objects/notes")[0] as any[];
+    expect(JSON.parse(noteInit.body).associations[0].to.id).toBe("hs-deal-existing");
+  });
+
   it("surfaces provider status and body on createDeal failure", async () => {
     mockFetch.mockImplementation(async (url: string) => {
       if (url.includes("/contacts/search")) return okJson({ total: 0, results: [] });
@@ -261,6 +277,153 @@ describe("HubSpot search-before-create + association", () => {
     });
     const svc = new HubSpotService("team-1");
     await expect(svc.syncCall(mockCall)).rejects.toThrow(/HubSpot: createDeal failed \(400\): .*Bad property/);
+  });
+
+  it("invokes onRecordCreated with the new deal ID before writing the note", async () => {
+    hubspotFetch([]);
+    const order: string[] = [];
+    const svc = new HubSpotService("team-1");
+    await svc.syncCall(mockCall, {
+      onRecordCreated: async (id) => {
+        order.push(`created:${id}:notes=${callsTo("/crm/v3/objects/notes").length}`);
+      },
+    });
+    expect(order).toEqual(["created:hs-deal-1:notes=0"]);
+    expect(callsTo("/crm/v3/objects/notes")).toHaveLength(1);
+  });
+});
+
+describe("OAuth token 401 → force-refresh → retry-once (M4)", () => {
+  it("HubSpot refreshes on 401 and retries the request with the new token", async () => {
+    env.HUBSPOT_CLIENT_ID = "hs-id";
+    env.HUBSPOT_CLIENT_SECRET = "hs-secret";
+    integrationConfig({ accessToken: "stale-token", expiresAt: future() });
+    const seenAuth: string[] = [];
+    mockFetch.mockImplementation(async (url: string, init?: any) => {
+      if (url.includes("/oauth/v1/token")) {
+        return okJson({ access_token: "fresh-token", expires_in: 3600 });
+      }
+      if (url.includes("/contacts/search")) {
+        const auth = init?.headers?.Authorization as string;
+        seenAuth.push(auth);
+        if (auth === "Bearer stale-token") {
+          return Promise.resolve({ ok: false, status: 401, json: async () => ({ message: "expired" }) });
+        }
+        return okJson({ total: 0, results: [] });
+      }
+      if (url.includes("/crm/v3/objects/contacts")) return okJson({ id: "hs-new" });
+      if (url.includes("/crm/v3/objects/deals")) return okJson({ id: "hs-deal-1" });
+      if (url.includes("/crm/v3/objects/notes")) return okJson({ id: "hs-note-1" });
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    const svc = new HubSpotService("team-1");
+    await expect(svc.syncCall(mockCall)).resolves.toEqual({ contactId: "hs-new", dealId: "hs-deal-1" });
+    expect(callsTo("/oauth/v1/token")).toHaveLength(1);
+    expect(seenAuth).toEqual(["Bearer stale-token", "Bearer fresh-token"]);
+  });
+
+  it("HubSpot throws a 409 reconnect error when the forced refresh fails", async () => {
+    env.HUBSPOT_CLIENT_ID = "hs-id";
+    env.HUBSPOT_CLIENT_SECRET = "hs-secret";
+    integrationConfig({ accessToken: "stale-token", expiresAt: future() });
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.includes("/oauth/v1/token")) {
+        return Promise.resolve({ ok: false, status: 400, json: async () => ({ error: "invalid_grant" }) });
+      }
+      if (url.includes("/contacts/search")) {
+        return Promise.resolve({ ok: false, status: 401, json: async () => ({ message: "expired" }) });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    const svc = new HubSpotService("team-1");
+    await expect(svc.syncCall(mockCall)).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining("HubSpot not connected"),
+    });
+  });
+
+  it("Salesforce refreshes on 401 and retries the request with the new token", async () => {
+    env.SALESFORCE_CLIENT_ID = "sf-client-id";
+    integrationConfig({ accessToken: "stale-token", expiresAt: future() });
+    const seenAuth: string[] = [];
+    mockFetch.mockImplementation(async (url: string, init?: any) => {
+      if (url.includes("/services/oauth2/token")) {
+        return okJson({ access_token: "fresh-token", instance_url: "https://example.my.salesforce.com" });
+      }
+      const auth = init?.headers?.Authorization as string;
+      seenAuth.push(auth);
+      if (auth === "Bearer stale-token") {
+        return Promise.resolve({ ok: false, status: 401, json: async () => [{ message: "Session expired" }] });
+      }
+      if (url.includes("/query")) return okJson({ records: [] });
+      if (url.includes("/sobjects/OpportunityContactRole")) return okJson({ id: "sf-role-1" });
+      if (url.includes("/sobjects/Contact")) return okJson({ id: "sf-contact-1" });
+      if (url.includes("/sobjects/Opportunity")) return okJson({ id: "sf-opp-1" });
+      if (url.includes("/sobjects/Task")) return okJson({ id: "sf-task-1" });
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    const svc = new SalesforceService("team-1", "https://example.my.salesforce.com");
+    await expect(svc.syncCall(mockCall)).resolves.toEqual({ contactId: "sf-contact-1", opportunityId: "sf-opp-1" });
+    expect(callsTo("/services/oauth2/token")).toHaveLength(1);
+    expect(seenAuth[0]).toBe("Bearer stale-token");
+    expect(seenAuth.length).toBeGreaterThan(1);
+    expect(seenAuth.slice(1).every((auth) => auth === "Bearer fresh-token")).toBe(true);
+  });
+
+  it("Teams refreshes on 401 and retries the request with the new token", async () => {
+    env.TEAMS_CLIENT_ID = "teams-id";
+    env.TEAMS_CLIENT_SECRET = "teams-secret";
+    integrationConfig({ accessToken: "stale-token", expiresAt: future() });
+    const seenTaskAuth: string[] = [];
+    mockFetch.mockImplementation(async (url: string, init?: any) => {
+      if (url.includes("/oauth2/v2.0/token")) {
+        return okJson({ access_token: "fresh-token", expires_in: 3600 });
+      }
+      if (url === "https://graph.microsoft.com/v1.0/planner/tasks") {
+        const auth = init?.headers?.Authorization as string;
+        seenTaskAuth.push(auth);
+        if (auth === "Bearer stale-token") {
+          return Promise.resolve({ ok: false, status: 401, json: async () => ({ error: { message: "expired" } }) });
+        }
+        return okJson({ id: "task-1" });
+      }
+      if (url.includes("/planner/tasks/task-1/details") && (!init?.method || init.method === "GET")) {
+        return okJson({ "@odata.etag": 'W/"details"' });
+      }
+      if (url.includes("/planner/tasks/task-1/details") && init?.method === "PATCH") {
+        return Promise.resolve({ ok: true, status: 204, json: async () => ({}) });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    const svc = new TeamsService("plan-1", "team-1");
+    await expect(svc.syncCall(mockCall, "stale-token")).resolves.toEqual({ taskId: "task-1" });
+    expect(callsTo("/oauth2/v2.0/token")).toHaveLength(1);
+    expect(seenTaskAuth).toEqual(["Bearer stale-token", "Bearer fresh-token"]);
+  });
+
+  it("coalesces concurrent refreshes for the same integration into one token request", async () => {
+    env.HUBSPOT_CLIENT_ID = "hs-id";
+    env.HUBSPOT_CLIENT_SECRET = "hs-secret";
+    integrationConfig({ accessToken: "expired-token", expiresAt: past() });
+    let release!: (v: any) => void;
+    const pending = new Promise((resolve) => { release = resolve; });
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/oauth/v1/token")) return pending as any;
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+
+    const p1 = refreshIntegrationToken("team-1", "hubspot");
+    const p2 = refreshIntegrationToken("team-1", "hubspot");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    release(await okJson({ access_token: "coalesced-token", expires_in: 3600 }));
+    await expect(Promise.all([p1, p2])).resolves.toEqual(["coalesced-token", "coalesced-token"]);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -288,6 +451,7 @@ describe("Salesforce OpportunityContactRole (no Opportunity.ContactId)", () => {
 
   it("surfaces provider status and body on opportunity failure", async () => {
     mockFetch.mockImplementation(async (url: string) => {
+      if (url.includes("/query")) return okJson({ records: [] });
       if (url.includes("/sobjects/Contact")) return okJson({ id: "sf-contact-1" });
       if (url.includes("/sobjects/Opportunity")) {
         return Promise.resolve({ ok: false, status: 400, json: async () => [{ message: "Bad opp" }] });
@@ -296,6 +460,47 @@ describe("Salesforce OpportunityContactRole (no Opportunity.ContactId)", () => {
     });
     const svc = new SalesforceService("team-1", "https://example.my.salesforce.com");
     await expect(svc.syncCall(mockCall)).rejects.toThrow(/Salesforce: createOpportunity failed \(400\): .*Bad opp/);
+  });
+
+  it("reuses an existing Contact found by SOQL search before creating", async () => {
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.includes("/query")) {
+        const q = new URL(url).searchParams.get("q") || "";
+        if (q.includes("FROM Contact")) return okJson({ records: [{ Id: "sf-existing-contact" }] });
+        return okJson({ records: [] });
+      }
+      if (url.includes("/sobjects/Opportunity")) return okJson({ id: "sf-opp-1" });
+      if (url.includes("/sobjects/OpportunityContactRole")) return okJson({ id: "sf-role-1" });
+      if (url.includes("/sobjects/Task")) return okJson({ id: "sf-task-1" });
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+    const svc = new SalesforceService("team-1", "https://example.my.salesforce.com");
+    await expect(svc.syncCall(mockCall)).resolves.toEqual({
+      contactId: "sf-existing-contact",
+      opportunityId: "sf-opp-1",
+    });
+    expect(callsTo("/sobjects/Contact")).toHaveLength(0);
+    expect(callsTo("/services/data/v59.0/query")).toHaveLength(1);
+  });
+
+  it("resumes from an existing opportunity ID without creating another Opportunity or Role", async () => {
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.includes("/query")) {
+        const q = new URL(url).searchParams.get("q") || "";
+        if (q.includes("FROM Contact")) return okJson({ records: [{ Id: "sf-contact-1" }] });
+        if (q.includes("FROM OpportunityContactRole")) return okJson({ records: [{ Id: "sf-role-1" }] });
+        return okJson({ records: [] });
+      }
+      if (url.includes("/sobjects/Task")) return okJson({ id: "sf-task-1" });
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+    const svc = new SalesforceService("team-1", "https://example.my.salesforce.com");
+    await expect(
+      svc.syncCall(mockCall, { existingRecordId: "sf-opp-existing" }),
+    ).resolves.toEqual({ contactId: "sf-contact-1", opportunityId: "sf-opp-existing" });
+    expect(callsTo("/sobjects/Opportunity")).toHaveLength(0);
+    expect(callsTo("/sobjects/OpportunityContactRole")).toHaveLength(0);
+    expect(callsTo("/sobjects/Task")).toHaveLength(1);
   });
 });
 
@@ -329,6 +534,21 @@ describe("Teams Planner planId honesty", () => {
     const body = JSON.parse((mockFetch.mock.calls[0] as any[])[1].body);
     expect(body.planId).toBe("plan-from-config");
   });
+
+  it("resumes from an existing task ID without creating another Planner task", async () => {
+    mockFetch.mockResolvedValueOnce(await okJson({ "@odata.etag": 'W/"details"' }));
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const svc = new TeamsService("plan-from-config");
+    await expect(
+      svc.syncCall(mockCall, "token-123", undefined, { existingRecordId: "task-existing" }),
+    ).resolves.toEqual({ taskId: "task-existing" });
+    const taskCreates = mockFetch.mock.calls.filter(
+      (c: any[]) => c[0] === "https://graph.microsoft.com/v1.0/planner/tasks",
+    );
+    expect(taskCreates).toHaveLength(0);
+    expect(String((mockFetch.mock.calls[0] as any[])[0])).toContain("/planner/tasks/task-existing/details");
+    expect((mockFetch.mock.calls[1] as any[])[1].method).toBe("PATCH");
+  });
 });
 
 describe("Connect gates on integrations auth-url", () => {
@@ -361,6 +581,23 @@ describe("Connect gates on integrations auth-url", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.authUrl).toContain("app.hubspot.com/oauth/authorize");
+  });
+
+  it("returns the canonical relative Teams connect URL for pro-plan teams", async () => {
+    mockGetUserByClerkId.mockResolvedValue(userWithPlan("PRO"));
+    const res = await GET(mockGetRequest("http://localhost/api/integrations?action=auth-url&provider=teams"));
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ authUrl: "/api/integrations/teams/connect" });
+  });
+
+  it("honors HUBSPOT_REDIRECT_URI in the HubSpot authorize redirect", async () => {
+    mockGetUserByClerkId.mockResolvedValue(userWithPlan("PRO"));
+    env.HUBSPOT_REDIRECT_URI = "https://custom.example.com/integrations/callback";
+    const res = await GET(mockGetRequest("http://localhost/api/integrations?action=auth-url&provider=hubspot"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const authUrl = new URL(body.authUrl);
+    expect(authUrl.searchParams.get("redirect_uri")).toBe("https://custom.example.com/integrations/callback");
   });
 
   it("dev-sandbox mode bypasses the plan gate", async () => {

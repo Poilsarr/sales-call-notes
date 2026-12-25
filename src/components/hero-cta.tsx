@@ -5,6 +5,7 @@ import { useUser, SignInButton } from "@clerk/nextjs";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
+import { useAuthGate } from "@/components/auth-gate-provider";
 
 /**
  * Hero call-to-action. Client-only because it reads Clerk session.
@@ -17,6 +18,7 @@ import { trackEvent } from "@/lib/analytics";
  */
 export function HeroCTA({ placement = "hero" }: { placement?: string }) {
   const { user } = useUser();
+  const authGate = useAuthGate();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -50,9 +52,29 @@ export function HeroCTA({ placement = "hero" }: { placement?: string }) {
     );
   }
 
+  if (authGate) {
+    return (
+      <button
+        type="button"
+        data-placement={placement}
+        onClick={() => {
+          handleClick();
+          authGate.openAuthGate("/app", "Start your free Gauge workspace");
+        }}
+        className="group inline-flex items-center gap-2 bg-[#F26522] hover:bg-[#e05a1a] shadow-sm transition-all duration-300 text-white text-[13px] sm:text-[14px] rounded-full pl-5 sm:pl-6 pr-2 py-2"
+      >
+        <span>Start free</span>
+        <span className="w-7 h-7 sm:w-8 sm:h-8 bg-white rounded-full flex items-center justify-center group-hover:translate-x-0.5 transition-transform duration-300">
+          <ArrowRight size={14} className="text-[#F26522]" />
+        </span>
+      </button>
+    );
+  }
+
   return (
     <SignInButton mode="modal">
       <button
+        type="button"
         data-placement={placement}
         onClick={handleClick}
         className="group inline-flex items-center gap-2 bg-[#F26522] hover:bg-[#e05a1a] shadow-sm transition-all duration-300 text-white text-[13px] sm:text-[14px] rounded-full pl-5 sm:pl-6 pr-2 py-2"

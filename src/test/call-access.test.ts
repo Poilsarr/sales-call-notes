@@ -22,4 +22,13 @@ describe('call access helpers', () => {
     expect(canManageCall(teammate, call)).toBe(false);
     expect(canManageCall(outsider, call)).toBe(false);
   });
+
+  it('lets a same-team OWNER (not the call owner) manage like an ADMIN (Q5)', () => {
+    const call = { userId: 'user_owner', teamId: 'team_1', sharedWithTeam: true };
+    const teamOwner = { id: 'user_team_owner', teamId: 'team_1', teamRole: 'OWNER' };
+    const foreignOwner = { id: 'user_foreign_owner', teamId: 'team_2', teamRole: 'OWNER' };
+
+    expect(canManageCall(teamOwner, call)).toBe(true);
+    expect(canManageCall(foreignOwner, call)).toBe(false);
+  });
 });

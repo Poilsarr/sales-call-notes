@@ -129,7 +129,11 @@ function renderMeetingContext(tab, data) {
     setText("statusText", isRecording ? "Recording Active" : "Meeting Detected");
     const appName = isMeet ? "Google Meet" : isTeams ? "Microsoft Teams" : "Zoom";
     if (isRecording) {
-      info.textContent = `Capturing audio + captions for ${appName}…`;
+      info.textContent = data.captureSource === "mic"
+        ? "Recording microphone only. Meeting tab audio is unavailable."
+        : data.captureSource === "tab"
+          ? "Recording tab audio only. The microphone is unavailable."
+          : "Recording meeting tab audio and microphone.";
       if (recBtn && recText) {
         setHidden("popupRecordBtn", false);
         recText.textContent = "■ Stop Recording";
@@ -215,6 +219,7 @@ async function refresh() {
           liveMeetingTitle: "",
           lastMeetingSessionId: null,
           recording: false,
+          captureSource: null,
           uploadStatus: { state: "idle", at: 0 },
           authStatus: { state: "unknown", at: 0 },
           lastUploadAt: null,
@@ -259,19 +264,24 @@ el("popupRecordBtn")?.addEventListener("click", async () => {
     chrome.storage.local.get({ recording: false }, resolve);
   });
   const recBtn = el("popupRecordBtn");
+  recBtn.disabled = true;
   const recText = el("popupRecordBtnText");
-  if (data.recording) {
-    if (recText) recText.textContent = "Stopping…";
-    await new Promise((resolve) => {
-      chrome.runtime.sendMessage({ type: MESSAGE_TYPES.STOP_RECORDING }, resolve);
+  if (recText) recText.textContent = data.recording ? "Stopping…" : "Starting…";
+  const result = await new Promise((resolve) => {
+    const type = data.recording ? MESSAGE_TYPES.STOP_RECORDING : MESSAGE_TYPES.START_RECORDING;
+    chrome.runtime.sendMessage({ type }, (response) => {
+      void chrome.runtime.lastError;
+      resolve(response);
     });
+  });
+  recBtn.disabled = false;
+  if (!result?.ok) {
+    setText("statusText", data.recording ? "Stop failed" : "Record failed");
+    setText("meetingInfo", result?.error || "Could not connect to Gauge. Try again.");
+    if (recText) recText.textContent = data.recording ? "■ Stop Recording" : "● Record Call";
   } else {
-    if (recText) recText.textContent = "Starting…";
-    await new Promise((resolve) => {
-      chrome.runtime.sendMessage({ type: MESSAGE_TYPES.START_RECORDING }, resolve);
-    });
+    await refresh();
   }
-  setTimeout(refresh, 300);
 });
 
 el("viewHistory").addEventListener("click", () => {

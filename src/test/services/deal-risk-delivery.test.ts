@@ -241,10 +241,24 @@ describe("POST /api/slack/digest risk passthrough", () => {
     mocks.auth.mockResolvedValue({ userId: "clerk-1" });
     mocks.getUserByClerkId.mockResolvedValue({
       id: "u1",
+      plan: "BUSINESS",
       teamId: "t1",
       teamRole: "MEMBER",
     });
     mocks.canAccessCall.mockReturnValue(true);
+  });
+
+  it("returns 403 when user plan lacks slack_integration", async () => {
+    mocks.getUserByClerkId.mockResolvedValueOnce({
+      id: "u1",
+      plan: "FREE",
+      teamId: "t1",
+      teamRole: "MEMBER",
+    });
+    const res = await SlackDigestPOST(
+      digestReq({ title: "Acme discovery", summary: "Great call" }) as never,
+    );
+    expect(res.status).toBe(403);
   });
 
   it("forwards risk to the posted Slack blocks", async () => {

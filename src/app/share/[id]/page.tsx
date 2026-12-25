@@ -15,7 +15,7 @@ export async function generateMetadata({ params }: SharePageProps): Promise<Meta
   let call: { filename: string; title: string | null; summary: string | null } | null = null;
   try {
     call = await prisma.call.findUnique({
-      where: { id, isPublic: true },
+      where: { id, isPublic: true, archived: false },
       select: { filename: true, title: true, summary: true },
     });
   } catch (e) {
@@ -38,7 +38,7 @@ export default async function SharePage({ params }: SharePageProps) {
   let call;
   try {
     call = await prisma.call.findUnique({
-      where: { id, isPublic: true },
+      where: { id, isPublic: true, archived: false },
       include: {
         actionItems: true,
         decisions: true,

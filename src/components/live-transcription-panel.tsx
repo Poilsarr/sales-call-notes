@@ -5,15 +5,16 @@ import { Loader2, Radio, Waves } from "lucide-react";
 
 import type { LiveTranscriptionEvent } from "@/lib/live-transcription-bus";
 
-type TranscriptEntry = Extract<LiveTranscriptionEvent, { type: "transcript" }>;
+type TranscriptEntry = Pick<Extract<LiveTranscriptionEvent, { type: "transcript" }>, "text" | "timestamp" | "isFinal">;
 
 type LiveTranscriptionPanelProps = {
   active: boolean;
   sessionId: string;
+  extensionSource?: boolean;
 };
 
-export function LiveTranscriptionPanel({ active, sessionId }: LiveTranscriptionPanelProps) {
-  const [status, setStatus] = useState<"idle" | "connecting" | "connected" | "error">(
+export function LiveTranscriptionPanel({ active, sessionId, extensionSource = false }: LiveTranscriptionPanelProps) {
+  const [status, setStatus] = useState<"idle" | "connecting" | "connected" | "ended" | "error">(
     active ? "connecting" : "idle",
   );
   const [entries, setEntries] = useState<TranscriptEntry[]>([]);
@@ -23,15 +24,57 @@ export function LiveTranscriptionPanel({ active, sessionId }: LiveTranscriptionP
   // the prop change and the reset.
   const [prevActive, setPrevActive] = useState(active);
   const [prevSessionId, setPrevSessionId] = useState(sessionId);
-  if (prevActive !== active || prevSessionId !== sessionId) {
+  const [prevExtensionSource, setPrevExtensionSource] = useState(extensionSource);
+  if (prevActive !== active || prevSessionId !== sessionId || prevExtensionSource !== extensionSource) {
     setPrevActive(active);
     setPrevSessionId(sessionId);
+    setPrevExtensionSource(extensionSource);
     setStatus(active ? "connecting" : "idle");
     setEntries([]);
   }
 
   useEffect(() => {
     if (!active) return;
+
+    if (extensionSource) {
+      const origin = window.location.origin;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      function requestSnapshot() {
+        window.postMessage({ type: "gauge:extension-live-request", sessionId }, origin);
+        if (!timeout) {
+          timeout = setTimeout(() => {
+            setStatus("error");
+            setEntries([]);
+            timeout = undefined;
+          }, 5000);
+        }
+      }
+      function receiveSnapshot(event: MessageEvent) {
+        if (event.source !== window || event.origin !== origin ||
+            event.data?.type !== "gauge:extension-live-snapshot" || event.data.sessionId !== sessionId) return;
+        const snapshot = event.data.snapshot;
+        clearTimeout(timeout);
+        timeout = undefined;
+        if (snapshot?.state === "connected" && Array.isArray(snapshot.entries)) {
+          setStatus("connected");
+          setEntries(snapshot.entries.slice(-50));
+        } else if (snapshot?.state === "ended") {
+          setStatus("ended");
+          clearInterval(poll);
+        } else {
+          setStatus("error");
+          setEntries([]);
+        }
+      }
+      window.addEventListener("message", receiveSnapshot);
+      const poll = setInterval(requestSnapshot, 3000);
+      requestSnapshot();
+      return () => {
+        window.removeEventListener("message", receiveSnapshot);
+        clearInterval(poll);
+        clearTimeout(timeout);
+      };
+    }
 
     const eventSource = new EventSource(
       `/api/transcribe/live?sessionId=${encodeURIComponent(sessionId)}`,
@@ -63,14 +106,15 @@ export function LiveTranscriptionPanel({ active, sessionId }: LiveTranscriptionP
     return () => {
       eventSource.close();
     };
-  }, [active, sessionId]);
+  }, [active, sessionId, extensionSource]);
 
   const statusLabel = useMemo(() => {
     if (status === "connected") return "Connected";
     if (status === "connecting") return "Connecting";
-    if (status === "error") return "Connection lost";
+    if (status === "ended") return "Recording ended";
+    if (status === "error") return extensionSource ? "Unavailable" : "Connection lost";
     return "Idle";
-  }, [status]);
+  }, [status, extensionSource]);
 
   return (
     <div className="doppel-outer-dark">
@@ -83,7 +127,9 @@ export function LiveTranscriptionPanel({ active, sessionId }: LiveTranscriptionP
             </div>
             <h2 className="text-lg font-medium text-white">Caption stream</h2>
             <p className="text-sm text-zinc-400 mt-1">
-              Streaming text from the live transcription session in real time.
+              {extensionSource
+                ? "Captions from the Gauge extension in this browser."
+                : "Streaming text from the live transcription session in real time."}
             </p>
           </div>
 
@@ -118,7 +164,11 @@ export function LiveTranscriptionPanel({ active, sessionId }: LiveTranscriptionP
           </div>
         ) : entries.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-6 text-sm text-zinc-500">
-            Waiting for transcript segments from the active session.
+            {status === "ended"
+              ? "This extension recording has ended."
+              : extensionSource && status === "error"
+                ? "Open the live transcript from Gauge while recording in this browser and signed in to the same account."
+                : "Waiting for transcript segments from the active session."}
           </div>
         ) : (
           <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">

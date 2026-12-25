@@ -62,16 +62,20 @@ vi.mock("@/lib/sentry", () => ({
   captureApiError: mockCaptureApiError,
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  default: {
-    call: { create: mockPrismaCallCreate, count: vi.fn().mockResolvedValue(1) },
-    callInsight: { upsert: mockPrismaCallInsightUpsert },
-    knowledgeEntity: { upsert: mockPrismaKnowledgeEntityUpsert, findUnique: vi.fn() },
-    knowledgeRelation: { create: vi.fn() },
-    integration: { findMany: vi.fn().mockResolvedValue([]) },
-    user: { update: vi.fn() },
-  },
-}));
+vi.mock("@/lib/prisma", () => {
+  const call = { aggregate: async () => ({ _sum: { duration: 0 } }), create: mockPrismaCallCreate, count: vi.fn().mockResolvedValue(1) };
+  return {
+    default: {
+      call,
+      $transaction: (run: (tx: unknown) => unknown) => run({ call }),
+      callInsight: { upsert: mockPrismaCallInsightUpsert },
+      knowledgeEntity: { upsert: mockPrismaKnowledgeEntityUpsert, findUnique: vi.fn() },
+      knowledgeRelation: { create: vi.fn() },
+      integration: { findMany: vi.fn().mockResolvedValue([]) },
+      user: { update: vi.fn() },
+    },
+  };
+});
 
 vi.mock("@/services/ai/transcription-v2", () => {
   class MockTranscriptionServiceV2 {
@@ -149,7 +153,8 @@ vi.mock("@/services/validation/file-validation", () => {
   return { FileValidationService: MockValidation };
 });
 
-vi.mock("@/services/call-retention", () => ({
+vi.mock("@/services/call-retention", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/services/call-retention")>(),
   enforceCallRetention: mockEnforceRetention,
 }));
 
@@ -199,7 +204,7 @@ function jsonRequest(overrides: Record<string, unknown> = {}): Request {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      blobUrl: "https://test.private.blob.vercel-storage.com/call.wav",
+      blobUrl: "https://test.private.blob.vercel-storage.com/uploads/user-1/call.wav",
       filename: "call.wav",
       removeFillers: true,
       ...overrides,
@@ -306,6 +311,15 @@ describe("POST /api/analyze — BYOK branches", () => {
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: "Invalid file type" });
     expect(mockGetByokKeys).not.toHaveBeenCalled();
+  });
+
+  it("rejects an upload outside the authenticated account before making a storage request", async () => {
+    const response = await POST(jsonRequest({
+      blobUrl: "https://test.private.blob.vercel-storage.com/uploads/another-user/call.wav",
+    }));
+
+    expect(response.status).toBe(403);
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
   it("fails closed with an actionable message when no keys exist anywhere", async () => {

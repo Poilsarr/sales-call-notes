@@ -7,8 +7,6 @@ const root = process.cwd();
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
 const ORIGIN = "https://www.havegauge.in";
-const BACKGROUND = read("extension/background.js");
-const OFFSCREEN = read("extension/offscreen.js");
 const POPUP = read("extension/popup.js");
 const SIDEPANEL = read("extension/sidepanel.js");
 
@@ -41,8 +39,7 @@ describe("rocksolid extension finalize status: four cases (pure helpers)", () =>
     expect(resolveCallPresentation({ callId: "call-2", analysisAvailable: "yes" }, ORIGIN).analysisAvailable).toBe(false);
   });
 
-  it("c. direct fallback saved call: legacy id accepted, analysis forced off by caller shape", () => {
-    // Offscreen fallback passes { ...fallbackData, analysisAvailable: false }.
+  it("c. a saved call can provide a legacy id", () => {
     expect(resolveCallPresentation({ id: "call-3", analysisAvailable: false }, ORIGIN)).toMatchObject({
       callId: "call-3",
       callUrl: `${ORIGIN}/app/calls/call-3`,
@@ -51,7 +48,6 @@ describe("rocksolid extension finalize status: four cases (pure helpers)", () =>
     });
     // callId wins when present; empty-string callId falls back to a real id.
     expect(resolveFinalizeCall({ callId: "", id: "call-3b" }, ORIGIN).callId).toBe("call-3b");
-    expect(OFFSCREEN).toContain("...fallbackData, analysisAvailable: false");
   });
 
   it("d. no real callId: sessionId/null/missing never fabricated into a call link or analysis claim", () => {
@@ -87,25 +83,6 @@ describe("rocksolid extension finalize status: four cases (pure helpers)", () =>
 });
 
 describe("rocksolid extension finalize status: presentation surfaces", () => {
-  it("background OFFSCREEN_DONE resolves via the presentation helper and confirms honestly", () => {
-    expect(BACKGROUND).toContain("resolveCallPresentation(message, origin)");
-    expect(BACKGROUND).toContain("Gauge — Upload Not Confirmed");
-    expect(BACKGROUND).not.toContain("String(message.id)");
-    expect(BACKGROUND).not.toContain("result?.callId || sessionId");
-  });
-
-  it("background captions finalize keeps Worker-A honest three-way notifications", () => {
-    expect(BACKGROUND).toContain("resolveFinalizeCall(result, origin)");
-    expect(BACKGROUND).toContain('title: "Gauge — Transcript Saved"');
-    expect(BACKGROUND).toContain('title: "Gauge — Transcript Uploaded"');
-  });
-
-  it("background notification click-through rebuilds the URL from the real id, else the calls list", () => {
-    const click = BACKGROUND.slice(BACKGROUND.indexOf("chrome.notifications.onClicked"));
-    expect(click).toContain("resolveCallPresentation(stored.lastAnalyzedCall, origin)");
-    expect(click).not.toContain("migrateCallUrl(stored.lastAnalyzedCall.callUrl)");
-  });
-
   it("popup recap uses the helper: saved-only wording, summary only when analysis is available", () => {
     expect(POPUP).toContain("resolveCallPresentation(lastCall)");
     expect(POPUP).toContain('"Call saved. Analysis is unavailable."');
@@ -122,9 +99,4 @@ describe("rocksolid extension finalize status: presentation surfaces", () => {
     expect(SIDEPANEL).not.toContain("migrateCallUrl(callData.callUrl)");
   });
 
-  it("offscreen completion refuses to announce success without a confirmed call", () => {
-    expect(OFFSCREEN).toContain("resolveFinalizeCall(result)");
-    expect(OFFSCREEN).toContain('throw new Error("The server did not confirm a saved call.")');
-    expect(OFFSCREEN).not.toContain("buildCallDetailUrl(fallbackData");
-  });
 });

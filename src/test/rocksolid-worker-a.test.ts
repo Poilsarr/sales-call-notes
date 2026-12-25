@@ -31,12 +31,14 @@ describe("rocksolid Worker A: middleware public-API divergence", () => {
     expect(MW).toContain('"/api/pricing-preview"');
   });
 
-  it("protects /admin, /onboarding, /welcome but keeps /live public", () => {
+  it("protects /admin, /onboarding, /welcome, /features, /pricing, /live while keeping / and /privacy public", () => {
     const protectedBlock = MW.slice(MW.indexOf("const isProtectedRoute"), MW.indexOf("const isMarketingRoute"));
     expect(protectedBlock).toContain('"/admin(.*)"');
     expect(protectedBlock).toContain('"/onboarding(.*)"');
     expect(protectedBlock).toContain('"/welcome(.*)"');
-    expect(protectedBlock).not.toContain('"/live(.*)"');
+    expect(protectedBlock).toContain('"/live(.*)"');
+    expect(protectedBlock).toContain('"/features(.*)"');
+    expect(protectedBlock).toContain('"/pricing(.*)"');
     expect(MW).toContain('"/live/:path*"');
     expect(MW).toContain('"/admin",');
     expect(MW).toContain('"/welcome/:path*"');
